@@ -33,8 +33,23 @@ header h1{margin:0;font:400 30px/1 "UnifrakturMaguntia",serif;letter-spacing:.5p
 main{max-width:560px;margin:0 auto;padding:16px}
 .date{display:flex;justify-content:space-between;align-items:baseline;margin:2px 2px 12px;color:var(--mute);font-size:14px}
 .date b{color:var(--ink);font:700 18px "Libre Baskerville",serif}
-#proofs{display:grid;gap:14px;justify-items:center;min-height:240px}
-#proofs canvas{width:100%;max-width:400px;height:auto;background:#fff;border-radius:10px;image-rendering:pixelated;
+.tabs{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:14px}
+.tabs button{flex:1;border:0;min-height:40px;background:none;color:var(--mute)}
+.tabs button[aria-pressed=true]{background:#111;color:#f4f2ee}
+:root[data-theme=dark] .tabs button[aria-pressed=true]{background:#f4f2ee;color:#111}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .tabs button[aria-pressed=true]{background:#f4f2ee;color:#111}}
+.pick{display:flex;gap:10px;margin-top:14px}
+.pick label{flex:1;display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:10px;font-weight:700;
+  border:1px solid var(--line);background:var(--card);cursor:pointer}
+.pick label:first-child{background:#111;color:#f4f2ee;border-color:#111}
+.pick input{position:absolute;width:1px;height:1px;opacity:0}
+.pick label:focus-within{outline:3px solid var(--red);outline-offset:2px}
+#pproofs{touch-action:none;cursor:grab;user-select:none}
+.slider{display:grid;grid-template-columns:7.5em 1fr 3em;align-items:center;gap:8px;min-height:40px}
+.slider span{font-size:14px;color:var(--mute)}.slider output{font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+.slider input{width:100%;accent-color:var(--red)}
+#proofs,#pproofs{display:grid;gap:14px;justify-items:center;min-height:240px}
+#proofs canvas,#pproofs canvas{width:100%;max-width:400px;height:auto;background:#fff;border-radius:10px;image-rendering:pixelated;
   box-shadow:0 1px 0 rgba(0,0,0,.08),0 6px 18px -8px rgba(0,0,0,.35)}
 .placeholder{align-self:center;color:var(--mute);text-align:center;padding:40px 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:16px}
@@ -77,6 +92,37 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 </header>
 
 <main>
+  <div class="tabs" role="group" aria-label="What to print">
+    <button id="tabPaper" aria-pressed="true">Newspaper</button>
+    <button id="tabPhoto" aria-pressed="false">Photo</button>
+  </div>
+
+  <div id="viewPhoto" hidden>
+    <div class="date"><b>Photo</b><span id="pcount"></span></div>
+    <div id="pproofs"><div class="placeholder">Choose a photo. It prints in black and white, as fine dots.</div></div>
+    <div class="pick">
+      <label>Choose photo<input type="file" id="pFile" accept="image/*"></label>
+      <label>Take photo<input type="file" id="pCam" accept="image/*" capture="environment"></label>
+    </div>
+    <section class="card">
+      <h2>Adjust</h2>
+      <div class="slider"><span>Zoom</span><input type="range" id="pZoom" min="1" max="4" step="0.05" value="1"><output id="oZoom">1.0×</output></div>
+      <div class="slider"><span>Brightness</span><input type="range" id="pBright" min="-60" max="60" step="5" value="10"><output id="oBright">10</output></div>
+      <div class="slider"><span>Contrast</span><input type="range" id="pContrast" min="-50" max="80" step="5" value="15"><output id="oContrast">15</output></div>
+      <div class="row" style="margin-top:6px">
+        <div><label class="f" for="pStyle">Dot style</label>
+          <select id="pStyle"><option value="fs">Smooth</option><option value="atk">Crisp</option><option value="bayer">Pattern</option><option value="halftone">Newspaper dots</option><option value="thr">Sketch</option></select></div>
+        <div><label class="f" for="pLabels">Size</label>
+          <select id="pLabels"><option value="1">1 label</option><option value="2">2 labels tall</option><option value="3">3 labels tall</option><option value="4">4 labels tall</option></select></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="pRotate">Rotate</button><button id="pReset">Reset</button>
+      </div>
+      <p class="hint">Drag the picture to move it. Bigger sizes spread one photo over several labels.</p>
+    </section>
+  </div>
+
+  <div id="viewPaper">
   <div class="date"><b id="today">Today</b><span id="count"></span></div>
   <div id="proofs"><div class="placeholder">Setting the type…</div></div>
 
@@ -94,7 +140,9 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
     <div class="toggles" id="sections"></div>
   </section>
 
-  <section class="card">
+  </div>
+
+  <section class="card" id="weatherCard">
     <h2>Weather place</h2>
     <form class="row" id="cityForm">
       <input type="text" id="cityIn" placeholder="Search a city" aria-label="City">

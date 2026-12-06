@@ -341,8 +341,117 @@ async function send(jobs, onProgress) {
   onProgress(1, jobs.length, jobs.length);
 }
 
+// -------------------------------------------------------------------- photo
+// A thermal head only makes black dots, so photos are dithered: grey becomes dot density.
+const PHOTO = { img: null, rot: 0, zoom: 1, dx: 0, dy: 0, bright: 10, contrast: 15, style: 'fs', labels: 1, pages: [] };
+const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
+  3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
+
+function photoArea() {   // printable area for the photo, in printer dots
+  const lw = Math.min(Math.round(S.lw * 8), 384), m = Math.round(S.margin * 8);
+  if (S.mode !== 'labels') return { w: 384, h: Math.round(384 * 1.25 * PHOTO.labels), lw: 384, lh: 0, m: 0 };
+  const lh = Math.round(S.lh * 8);
+  return { w: lw - 2 * m, h: lh * PHOTO.labels - 2 * m, lw, lh, m };
+}
+function photoGray(W, H) {
+  const c = mkCanvas(W, H), g = c.getContext('2d'), im = PHOTO.img;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  const r = PHOTO.rot % 2, iw = r ? im.height : im.width, ih = r ? im.width : im.height;
+  const sc = Math.max(W / iw, H / ih) * PHOTO.zoom;            // cover the area, then zoom
+  const maxX = Math.max(0, (iw * sc - W) / 2), maxY = Math.max(0, (ih * sc - H) / 2);
+  PHOTO.dx = Math.max(-maxX, Math.min(maxX, PHOTO.dx)); PHOTO.dy = Math.max(-maxY, Math.min(maxY, PHOTO.dy));
+  g.translate(W / 2 + PHOTO.dx, H / 2 + PHOTO.dy); g.rotate(PHOTO.rot * Math.PI / 2); g.scale(sc, sc);
+  g.imageSmoothingQuality = 'high'; g.drawImage(im, -im.width / 2, -im.height / 2);
+  const d = g.getImageData(0, 0, W, H).data, out = new Float32Array(W * H);
+  const k = (100 + PHOTO.contrast) / 100, b = PHOTO.bright * 2.55;
+  for (let i = 0, j = 0; j < out.length; i += 4, j++) {
+    let v = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114;
+    v = (v - 128) * k + 128 + b;
+    out[j] = 255 * Math.pow(Math.max(0, Math.min(255, v)) / 255, 0.85);   // thermal paper prints dark: lift mids
+  }
+  return out;
+}
+function dither(gray, W, H, style) {
+  const px = new Uint8Array(W * H), e = gray;
+  const spread = (x, y, err, taps) => { for (const [ox, oy, f] of taps) { const X = x + ox, Y = y + oy;
+    if (X >= 0 && X < W && Y < H) e[Y * W + X] += err * f; } };
+  const FS = [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]];
+  const ATK = [[1, 0, 1 / 8], [2, 0, 1 / 8], [-1, 1, 1 / 8], [0, 1, 1 / 8], [1, 1, 1 / 8], [0, 2, 1 / 8]];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, v = e[i];
+    if (style === 'fs' || style === 'atk') {
+      const black = v < 128; px[i] = black ? 1 : 0;
+      spread(x, y, v - (black ? 0 : 255), style === 'fs' ? FS : ATK);
+    } else if (style === 'bayer') px[i] = v < (BAYER[(y & 7) * 8 + (x & 7)] + .5) * 4 ? 1 : 0;
+    else if (style === 'halftone') {          // round dots on a 45° screen, 6-dot cells
+      const c = 6, u = (x + y) / Math.SQRT2, w = (x - y) / Math.SQRT2;
+      const fx = ((u % c) + c) % c / c - .5, fy = ((w % c) + c) % c / c - .5;
+      px[i] = Math.hypot(fx, fy) < Math.sqrt((255 - v) / 255 / Math.PI) ? 1 : 0;
+    } else px[i] = v < 128 ? 1 : 0;
+  }
+  return px;
+}
+function renderPhoto() {
+  if (!PHOTO.img) return;
+  const a = photoArea(), bm = { w: a.w, h: a.h, px: dither(photoGray(a.w, a.h), a.w, a.h, PHOTO.style) };
+  if (S.mode !== 'labels') PHOTO.pages = [bm];
+  else PHOTO.pages = Array.from({ length: PHOTO.labels }, (_, n) => {   // slice across labels, keeping margins
+    const pg = { w: a.lw, h: a.lh, px: new Uint8Array(a.lw * a.lh) };
+    const y0 = Math.max(0, n * a.lh - a.m), y1 = Math.min(a.h, (n + 1) * a.lh - a.m);
+    blit(bm, y0, y1, pg, Math.floor((a.lw - a.w) / 2), n ? 0 : a.m);
+    return pg;
+  });
+  $('#pproofs').replaceChildren(...PHOTO.pages.map(toCanvas));
+  $('#pcount').textContent = S.mode === 'labels' ? `${PHOTO.labels} label${PHOTO.labels > 1 ? 's' : ''} · ${S.lw}×${S.lh} mm` : 'Receipt roll';
+}
+let photoRaf = 0;
+const photoRedraw = () => { cancelAnimationFrame(photoRaf); photoRaf = requestAnimationFrame(renderPhoto); };
+async function loadPhoto(file) {
+  if (!file) return;
+  status('Opening the photo…');
+  try {
+    let img;
+    try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch { img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); }); }
+    Object.assign(PHOTO, { img, rot: 0, zoom: 1, dx: 0, dy: 0 }); $('#pZoom').value = 1; $('#oZoom').textContent = '1.0×';
+    renderPhoto(); status('Drag to move the picture, then print.');
+  } catch { status('That file could not be opened as a picture.', true); }
+}
+function bindPhoto() {
+  $('#pFile').onchange = e => loadPhoto(e.target.files[0]);
+  $('#pCam').onchange = e => loadPhoto(e.target.files[0]);
+  for (const [id, key, out, fmt] of [['#pZoom', 'zoom', '#oZoom', v => `${v.toFixed(1)}×`],
+    ['#pBright', 'bright', '#oBright', String], ['#pContrast', 'contrast', '#oContrast', String]]) {
+    $(id).oninput = e => { PHOTO[key] = parseFloat(e.target.value); $(out).textContent = fmt(PHOTO[key]); photoRedraw(); };
+  }
+  $('#pStyle').onchange = e => { PHOTO.style = e.target.value; photoRedraw(); };
+  $('#pLabels').onchange = e => { PHOTO.labels = +e.target.value; photoRedraw(); };
+  $('#pRotate').onclick = () => { PHOTO.rot = (PHOTO.rot + 1) % 4; PHOTO.dx = PHOTO.dy = 0; photoRedraw(); };
+  $('#pReset').onclick = () => { Object.assign(PHOTO, { rot: 0, zoom: 1, dx: 0, dy: 0, bright: 10, contrast: 15 });
+    for (const [id, v] of [['#pZoom', 1], ['#pBright', 10], ['#pContrast', 15]]) $(id).value = v;
+    $('#oZoom').textContent = '1.0×'; $('#oBright').textContent = '10'; $('#oContrast').textContent = '15'; photoRedraw(); };
+  let drag = null;                                   // drag to pan, in printer dots
+  const box = $('#pproofs');
+  box.onpointerdown = e => { if (!PHOTO.img) return; drag = { x: e.clientX, y: e.clientY }; box.setPointerCapture(e.pointerId); };
+  box.onpointermove = e => {
+    if (!drag) return;
+    const c = box.querySelector('canvas'), k = c ? c.width / c.getBoundingClientRect().width : 1;
+    PHOTO.dx += (e.clientX - drag.x) * k; PHOTO.dy += (e.clientY - drag.y) * k;
+    drag = { x: e.clientX, y: e.clientY }; photoRedraw();
+  };
+  box.onpointerup = box.onpointercancel = () => { drag = null; };
+}
+
 // ----------------------------------------------------------------------- UI
-let DATA = null, PAGES = [];
+let DATA = null, PAGES = [], VIEW = 'paper';
+function setView(v) {
+  VIEW = v;
+  $('#viewPaper').hidden = v !== 'paper'; $('#viewPhoto').hidden = v !== 'photo'; $('#weatherCard').hidden = v !== 'paper';
+  $('#tabPaper').setAttribute('aria-pressed', v === 'paper'); $('#tabPhoto').setAttribute('aria-pressed', v === 'photo');
+  $('#print').textContent = v === 'paper' ? 'Print today’s paper' : 'Print photo';
+  $('#refresh').hidden = v !== 'paper';
+  if (v === 'photo') photoRedraw();
+}
 function status(t, err = false) { $('#msg').textContent = t; $('#status').classList.toggle('err', err); }
 function meter(f) { $('#meter').style.display = f == null ? 'none' : 'block'; $('#meter b').style.width = `${Math.round((f || 0) * 100)}%`; }
 
@@ -364,12 +473,15 @@ async function refresh() {
   $('#refresh').disabled = false;
 }
 async function doPrint() {
-  const btn = $('#print'); btn.disabled = true; let lock = null;
+  const btn = $('#print');
+  if (VIEW === 'photo' && !PHOTO.pages.length) { status('Choose a photo first.', true); return; }
+  btn.disabled = true; let lock = null;
   try {
     await connect();                       // first await: keeps the tap's permission for the chooser
-    if (!PAGES.length) await refresh();
+    if (VIEW === 'paper' && !PAGES.length) await refresh();
     try { lock = await navigator.wakeLock?.request('screen'); } catch {}
-    const jobs = PAGES.map(pg => tspl(pg, S.mode === 'labels' ? S.gap : null));
+    const pages = VIEW === 'photo' ? PHOTO.pages : PAGES;
+    const jobs = pages.map(pg => tspl(pg, S.mode === 'labels' ? S.gap : null));
     meter(0);
     await send(jobs, (f, n, of) => { meter(f); $('#pct').textContent = `${Math.round(f * 100)}%`;
       status(of > 1 ? `Printing label ${n} of ${of}…` : 'Printing…'); });
@@ -403,7 +515,7 @@ function bindPaper() {
   for (const [id, key, num] of [['#mode', 'mode'], ['#lw', 'lw', 1], ['#lh', 'lh', 1], ['#gap', 'gap', 1], ['#thr', 'thr', 1], ['#chunk', 'chunk', 1], ['#delay', 'delay', 1]]) {
     const el = $(id); el.value = S[key];
     el.onchange = () => { const v = num ? parseFloat(el.value) : el.value; if (num && !(v > 0)) { el.value = S[key]; return; }
-      S[key] = v; save(); sync(); redraw(); };
+      S[key] = v; save(); sync(); redraw(); photoRedraw(); };
   }
   sync();
 }
@@ -429,6 +541,9 @@ $('#refresh').onclick = refresh;
 $('#print').onclick = doPrint;
 $('#today').textContent = today().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
-drawTodos(); drawSections(); bindPaper(); refresh();
+$('#tabPaper').onclick = () => setView('paper');
+$('#tabPhoto').onclick = () => setView('photo');
+
+drawTodos(); drawSections(); bindPaper(); bindPhoto(); refresh();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
