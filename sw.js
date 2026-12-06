@@ -1,7 +1,7 @@
 // Offline shell: the app opens without signal; the news itself always comes fresh.
 // The app's own files are always re-checked with the server (cache: 'no-cache'), so the page and its
 // script can never be from different versions; the browser's 10-minute cache is not trusted for them.
-const CACHE = 'newspaper-v9';
+const CACHE = 'newspaper-v10';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

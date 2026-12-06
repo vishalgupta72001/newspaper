@@ -303,7 +303,7 @@ function tspl(bm, gapMm, density = null) {
 }
 
 // ------------------------------------------------------------------ printer
-let dev = null, chr = null, errBuf = '', gapSet = false;  // GAP is sent once per connection: the printer keeps it
+let dev = null, chr = null, errBuf = '';
 function setChip() {
   const on = !!(dev && dev.gatt.connected && chr);
   $('#chip').classList.toggle('on', on);
@@ -318,7 +318,7 @@ async function connect() {
   }
   status('Connecting to the printer…');
   const srv = await (await dev.gatt.connect()).getPrimaryService(0x18f0);
-  chr = await srv.getCharacteristic(0x2af1); gapSet = false;
+  chr = await srv.getCharacteristic(0x2af1);
   try {
     const n = await srv.getCharacteristic(0x2af0); await n.startNotifications();
     n.addEventListener('characteristicvaluechanged', e => { errBuf += new TextDecoder('latin1').decode(e.target.value); });
@@ -874,14 +874,10 @@ async function doPrint() {
     if (VIEW === 'paper' && !PAGES.length) await refresh();
     try { lock = await navigator.wakeLock?.request('screen'); } catch {}
     const pages = VIEW === 'photo' ? PHOTO.pages : VIEW === 'doodle' ? doodlePages() : PAGES;
-    // The label gap is set only on the first job after connecting; repeating it on every job
-    // may make the P1 re-check the paper (and beep) after every print. TiMini never sends GAP.
-    const gap = S.mode === 'labels' && !gapSet ? S.gap : null;
-    const jobs = pages.map((pg, i) => tspl(pg, i === 0 ? gap : null, VIEW !== 'paper' ? 15 : null));
+    const jobs = pages.map(pg => tspl(pg, S.mode === 'labels' ? S.gap : null, VIEW !== 'paper' ? 15 : null));
     meter(0);
     await send(jobs, (f, n, of) => { meter(f); $('#pct').textContent = `${Math.round(f * 100)}%`;
       status(of > 1 ? `Printing label ${n} of ${of}…` : 'Printing…'); });
-    if (S.mode === 'labels') gapSet = true;
     status('Printed. Good morning!');
   } catch (e) {
     status(e.name === 'NotFoundError' ? 'No printer chosen. Turn the printer on and try again.' : e.message, true);
