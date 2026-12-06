@@ -343,7 +343,8 @@ async function send(jobs, onProgress) {
 
 // -------------------------------------------------------------------- photo
 // A thermal head only makes black dots, so photos are dithered: grey becomes dot density.
-const PHOTO = { img: null, rot: 0, zoom: 1, dx: 0, dy: 0, bright: -10, contrast: 20, style: 'fs', labels: 1, pages: [] };
+const PHOTO = { img: null, rot: 0, autoRot: true, fit: 'whole', zoom: 1, dx: 0, dy: 0, bright: -10, contrast: 20,
+  auto: true, sharp: 50, style: 'stucki', labels: 1, pages: [] };
 const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
   3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
 
@@ -354,35 +355,88 @@ function photoArea() {   // printable area for the photo, in printer dots
   return { w: lw - 2 * m, h: lh * PHOTO.labels - 2 * m, lw, lh, m };
 }
 function photoGray(W, H) {
-  const c = mkCanvas(W, H), g = c.getContext('2d'), im = PHOTO.img;
-  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  const c = mkCanvas(W, H), g = c.getContext('2d'), im = PHOTO.img, N = W * H;
+  const fit = PHOTO.fit === 'whole' ? Math.min : Math.max;     // whole: show all of it; fill: crop to the label
+  // Auto-rotate: turn a sideways photo so it uses the label best (until the user presses Rotate).
+  if (PHOTO.autoRot) PHOTO.rot = Math.min(W / im.height, H / im.width) > Math.min(W / im.width, H / im.height) * 1.05 ? 1 : 0;
   const r = PHOTO.rot % 2, iw = r ? im.height : im.width, ih = r ? im.width : im.height;
-  const sc = Math.max(W / iw, H / ih) * PHOTO.zoom;            // cover the area, then zoom
-  const maxX = Math.max(0, (iw * sc - W) / 2), maxY = Math.max(0, (ih * sc - H) / 2);
+  const sc = fit(W / iw, H / ih) * PHOTO.zoom;
+  const maxX = Math.abs(iw * sc - W) / 2, maxY = Math.abs(ih * sc - H) / 2;
   PHOTO.dx = Math.max(-maxX, Math.min(maxX, PHOTO.dx)); PHOTO.dy = Math.max(-maxY, Math.min(maxY, PHOTO.dy));
+  g.clearRect(0, 0, W, H);
   g.translate(W / 2 + PHOTO.dx, H / 2 + PHOTO.dy); g.rotate(PHOTO.rot * Math.PI / 2); g.scale(sc, sc);
-  g.imageSmoothingQuality = 'high'; g.drawImage(im, -im.width / 2, -im.height / 2);
-  const d = g.getImageData(0, 0, W, H).data, out = new Float32Array(W * H);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, -im.width / 2, -im.height / 2);
+  const d = g.getImageData(0, 0, W, H).data, L = new Float32Array(N), A = new Float32Array(N);
+  for (let i = 0, j = 0; j < N; i += 4, j++) {
+    A[j] = d[i + 3] / 255;                                       // where the photo is (transparent = bare paper)
+    L[j] = A[j] ? d[i] * .2126 + d[i + 1] * .7152 + d[i + 2] * .0722 : 255;
+  }
+  if (PHOTO.auto) {                                              // auto-levels: darkest 1% to black, brightest 1% to white
+    const hist = new Uint32Array(256); let n = 0;
+    for (let j = 0; j < N; j++) if (A[j] > .5) { hist[L[j] | 0]++; n++; }
+    let lo = 0, hi = 255, acc = 0;
+    for (; lo < 255 && (acc += hist[lo]) < n * .01; lo++);
+    acc = 0; for (; hi > 0 && (acc += hist[hi]) < n * .01; hi--);
+    lo = Math.min(lo, 40); hi = Math.max(hi, 215);              // gentle: fix dull photos, never crush real mid-tones
+    if (hi - lo > 20) { const s = 255 / (hi - lo); for (let j = 0; j < N; j++) if (A[j]) L[j] = (L[j] - lo) * s; }
+  }
+  if (PHOTO.sharp > 0) {                                         // unsharp mask: thermal dots soften edges, so restore them
+    const B = boxBlur(boxBlur(L, W, H, 2), W, H, 2), amt = PHOTO.sharp / 100 * 1.6;
+    for (let j = 0; j < N; j++) if (A[j]) L[j] += amt * (L[j] - B[j]);
+  }
   const k = (100 + PHOTO.contrast) / 100, b = PHOTO.bright * 2.55 - (S.thr - 150) * 0.6;
-  for (let i = 0, j = 0; j < out.length; i += 4, j++) {
-    let v = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114;
-    v = (v - 128) * k + 128 + b;
-    out[j] = 255 * Math.pow(Math.max(0, Math.min(255, v)) / 255, 1.35);   // dots print small on label stock: deepen mids
+  for (let j = 0; j < N; j++) {
+    let v = Math.max(0, Math.min(255, (L[j] - 128) * k + 128 + b));
+    v = 255 * Math.pow(v / 255, 1.35);                           // dots print small on label stock: deepen mids
+    if (v > 247) v = 255; else if (v < 6) v = 0;                 // clean whites and solid blacks, no stray specks
+    L[j] = v * A[j] + 255 * (1 - A[j]);
+  }
+  return L;
+}
+function boxBlur(src, W, H, rad) {                               // separable box blur; twice ≈ gaussian
+  const tmp = new Float32Array(src.length), out = new Float32Array(src.length), n = 2 * rad + 1;
+  for (let y = 0; y < H; y++) {
+    const o = y * W; let s = 0;
+    for (let x = -rad; x <= rad; x++) s += src[o + Math.max(0, Math.min(W - 1, x))];
+    for (let x = 0; x < W; x++) {
+      tmp[o + x] = s / n;
+      s += src[o + Math.min(W - 1, x + rad + 1)] - src[o + Math.max(0, x - rad)];
+    }
+  }
+  for (let x = 0; x < W; x++) {
+    let s = 0;
+    for (let y = -rad; y <= rad; y++) s += tmp[Math.max(0, Math.min(H - 1, y)) * W + x];
+    for (let y = 0; y < H; y++) {
+      out[y * W + x] = s / n;
+      s += tmp[Math.min(H - 1, y + rad + 1) * W + x] - tmp[Math.max(0, y - rad) * W + x];
+    }
   }
   return out;
 }
 function dither(gray, W, H, style) {
   const px = new Uint8Array(W * H), e = gray;
-  const spread = (x, y, err, taps) => { for (const [ox, oy, f] of taps) { const X = x + ox, Y = y + oy;
-    if (X >= 0 && X < W && Y < H) e[Y * W + X] += err * f; } };
-  const FS = [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]];
-  const ATK = [[1, 0, 1 / 8], [2, 0, 1 / 8], [-1, 1, 1 / 8], [0, 1, 1 / 8], [1, 1, 1 / 8], [0, 2, 1 / 8]];
+  const KERNELS = {
+    fs: [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]],
+    atk: [[1, 0, 1 / 8], [2, 0, 1 / 8], [-1, 1, 1 / 8], [0, 1, 1 / 8], [1, 1, 1 / 8], [0, 2, 1 / 8]],
+    stucki: [[1, 0, 8], [2, 0, 4], [-2, 1, 2], [-1, 1, 4], [0, 1, 8], [1, 1, 4], [2, 1, 2],
+      [-2, 2, 1], [-1, 2, 2], [0, 2, 4], [1, 2, 2], [2, 2, 1]].map(([x, y, f]) => [x, y, f / 42]),
+  };
+  const taps = KERNELS[style];
+  if (taps) {               // error diffusion, serpentine (alternate rows run backwards: no diagonal "worms")
+    for (let y = 0; y < H; y++) {
+      const dir = y & 1 ? -1 : 1;
+      for (let n = 0; n < W; n++) {
+        const x = dir > 0 ? n : W - 1 - n, i = y * W + x, v = e[i], black = v < 128, err = v - (black ? 0 : 255);
+        px[i] = black ? 1 : 0;
+        for (const [ox, oy, f] of taps) { const X = x + ox * dir, Y = y + oy;
+          if (X >= 0 && X < W && Y < H) e[Y * W + X] += err * f; }
+      }
+    }
+    return px;
+  }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x, v = e[i];
-    if (style === 'fs' || style === 'atk') {
-      const black = v < 128; px[i] = black ? 1 : 0;
-      spread(x, y, v - (black ? 0 : 255), style === 'fs' ? FS : ATK);
-    } else if (style === 'bayer') px[i] = v < (BAYER[(y & 7) * 8 + (x & 7)] + .5) * 4 ? 1 : 0;
+    if (style === 'bayer') px[i] = v < (BAYER[(y & 7) * 8 + (x & 7)] + .5) * 4 ? 1 : 0;
     else if (style === 'halftone') {          // round dots on a 45° screen, 6-dot cells
       const c = 6, u = (x + y) / Math.SQRT2, w = (x - y) / Math.SQRT2;
       const fx = ((u % c) + c) % c / c - .5, fy = ((w % c) + c) % c / c - .5;
@@ -413,7 +467,7 @@ async function loadPhoto(file) {
     let img;
     try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
     catch { img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); }); }
-    Object.assign(PHOTO, { img, rot: 0, zoom: 1, dx: 0, dy: 0 }); $('#pZoom').value = 1; $('#oZoom').textContent = '1.0×';
+    Object.assign(PHOTO, { img, rot: 0, autoRot: true, zoom: 1, dx: 0, dy: 0 }); $('#pZoom').value = 1; $('#oZoom').textContent = '1.0×';
     renderPhoto(); status('Drag to move the picture, then print.');
   } catch { status('That file could not be opened as a picture.', true); }
 }
@@ -421,15 +475,22 @@ function bindPhoto() {
   $('#pFile').onchange = e => loadPhoto(e.target.files[0]);
   $('#pCam').onchange = e => loadPhoto(e.target.files[0]);
   for (const [id, key, out, fmt] of [['#pZoom', 'zoom', '#oZoom', v => `${v.toFixed(1)}×`],
-    ['#pBright', 'bright', '#oBright', String], ['#pContrast', 'contrast', '#oContrast', String]]) {
+    ['#pBright', 'bright', '#oBright', String], ['#pContrast', 'contrast', '#oContrast', String],
+    ['#pSharp', 'sharp', '#oSharp', String]]) {
     $(id).oninput = e => { PHOTO[key] = parseFloat(e.target.value); $(out).textContent = fmt(PHOTO[key]); photoRedraw(); };
   }
   $('#pStyle').onchange = e => { PHOTO.style = e.target.value; photoRedraw(); };
+  $('#pFit').onchange = e => { PHOTO.fit = e.target.value; PHOTO.dx = PHOTO.dy = 0; photoRedraw(); };
+  $('#pAuto').onchange = e => { PHOTO.auto = e.target.checked; photoRedraw(); };
   $('#pLabels').onchange = e => { PHOTO.labels = +e.target.value; photoRedraw(); };
-  $('#pRotate').onclick = () => { PHOTO.rot = (PHOTO.rot + 1) % 4; PHOTO.dx = PHOTO.dy = 0; photoRedraw(); };
-  $('#pReset').onclick = () => { Object.assign(PHOTO, { rot: 0, zoom: 1, dx: 0, dy: 0, bright: -10, contrast: 20 });
-    for (const [id, v] of [['#pZoom', 1], ['#pBright', -10], ['#pContrast', 20]]) $(id).value = v;
-    $('#oZoom').textContent = '1.0×'; $('#oBright').textContent = '-10'; $('#oContrast').textContent = '20'; photoRedraw(); };
+  $('#pRotate').onclick = () => { PHOTO.autoRot = false; PHOTO.rot = (PHOTO.rot + 1) % 4; PHOTO.dx = PHOTO.dy = 0; photoRedraw(); };
+  $('#pReset').onclick = () => {
+    Object.assign(PHOTO, { rot: 0, autoRot: true, zoom: 1, dx: 0, dy: 0, bright: -10, contrast: 20, sharp: 50, auto: true });
+    for (const [id, v, o] of [['#pZoom', 1, '1.0×'], ['#pBright', -10], ['#pContrast', 20], ['#pSharp', 50]]) {
+      $(id).value = v; $(id.replace('#p', '#o')).textContent = o || String(v);
+    }
+    $('#pAuto').checked = true; photoRedraw();
+  };
   let drag = null;                                   // drag to pan, in printer dots
   const box = $('#pproofs');
   box.onpointerdown = e => { if (!PHOTO.img) return; drag = { x: e.clientX, y: e.clientY }; box.setPointerCapture(e.pointerId); };
