@@ -99,24 +99,60 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 
   <div id="viewPhoto" hidden>
     <div class="date"><b>Photo</b><span id="pcount"></span></div>
+    <select id="pLayout" aria-label="Print as" style="margin-bottom:12px"><option value="one">One print</option><option value="poster">Wall poster, made of many labels</option></select>
     <div id="pproofs"><div class="placeholder">Choose a photo. It prints in black and white, as fine dots.</div></div>
     <div class="pick">
       <label>Choose photo<input type="file" id="pFile" accept="image/*"></label>
       <label>Take photo<input type="file" id="pCam" accept="image/*" capture="environment"></label>
     </div>
+    <label class="f" for="pArt">Turn it into art</label>
+    <select id="pArt"><option value="none">No, keep it as a picture</option><option value="ink">Pen and ink drawing</option><option value="woodcut">Woodcut print</option><option value="engrave">Banknote engraving</option><option value="pop">Pop art</option></select>
+    <section class="card" id="posterCard" hidden>
+      <h2>Wall poster</h2>
+      <div class="row">
+        <div><label class="f" for="wCols">Labels across</label>
+          <select id="wCols"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
+        <div><label class="f" for="wRows">Labels down</label>
+          <select id="wRows"><option value="0">Auto</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+      </div>
+      <div class="row">
+        <div><label class="f" for="wLay">Pattern</label>
+          <select id="wLay"><option value="grid">Grid</option><option value="brick">Brick wall</option><option value="checker">Checkerboard (half the labels)</option></select></div>
+        <div><label class="f" for="wMix">Dots</label>
+          <select id="wMix"><option value="same">Same on every label</option><option value="patch">Patchwork</option></select></div>
+      </div>
+      <label class="f" for="wFrame">Edges</label>
+      <select id="wFrame"><option value="none">Plain</option><option value="black">Printed frame</option><option value="fade">Soft fade to white</option></select>
+      <div class="row">
+        <div><label class="f" for="wTitle">Plaque title (optional)</label><input type="text" id="wTitle" placeholder="Boudhanath at noon"></div>
+        <div><label class="f" for="wPlace">Place</label><input type="text" id="wPlace" placeholder="Kathmandu"></div>
+      </div>
+      <div class="toggles" style="margin-top:8px">
+        <label><input type="checkbox" id="wNums" checked> Number each label</label>
+        <label><input type="checkbox" id="wMap" checked> Print a wall map first</label>
+      </div>
+      <label class="f" for="wFrom">Start from label (to carry on after a stop)</label>
+      <input type="number" id="wFrom" value="1" min="1" inputmode="numeric">
+      <p class="hint">Labels print row by row: A1, A2… then B1. The tiny number sits in the top edge, so you always know which way is up. Brick wall shifts every other row by half a label; Checkerboard prints every other label and leaves the wall showing between them; Patchwork gives each label a different dot style. A plaque title adds a museum-style caption card to hang beside it.</p>
+    </section>
     <section class="card">
       <h2>Adjust</h2>
+      <label class="f" for="pKind" style="margin-top:0">Picture type</label>
+      <select id="pKind"><option value="auto">Auto (recommended)</option><option value="photo">Photo</option><option value="portrait">Portrait (faces)</option><option value="art">Artwork (painting, cartoon, poster)</option><option value="line">Drawing, sketch or text</option></select>
+      <p class="hint" id="kindNote" style="margin:6px 0 4px"></p>
       <div class="slider"><span>Zoom</span><input type="range" id="pZoom" min="1" max="4" step="0.05" value="1"><output id="oZoom">1.0×</output></div>
       <div class="slider"><span>Brightness</span><input type="range" id="pBright" min="-70" max="50" step="5" value="-10"><output id="oBright">-10</output></div>
       <div class="slider"><span>Contrast</span><input type="range" id="pContrast" min="-50" max="80" step="5" value="20"><output id="oContrast">20</output></div>
       <div class="slider"><span>Sharpness</span><input type="range" id="pSharp" min="0" max="100" step="5" value="50"><output id="oSharp">50</output></div>
+      <div class="slider"><span>Detail</span><input type="range" id="pDetail" min="0" max="100" step="5" value="35"><output id="oDetail">35</output></div>
+      <div class="slider"><span>Outlines</span><input type="range" id="pEdges" min="0" max="100" step="5" value="0"><output id="oEdges">0</output></div>
       <div class="toggles" style="margin-top:4px"><label><input type="checkbox" id="pAuto" checked> Auto-enhance</label></div>
       <div class="row" style="margin-top:6px">
         <div><label class="f" for="pFit">Fit</label>
           <select id="pFit"><option value="whole">Whole photo</option><option value="fill">Fill the label (crop)</option></select></div>
         <div><label class="f" for="pStyle">Dot style</label>
-          <select id="pStyle"><option value="stucki">Best photo</option><option value="fs">Smooth</option><option value="atk">Crisp</option><option value="bayer">Pattern</option><option value="halftone">Newspaper dots</option><option value="thr">Sketch</option></select></div>
-        <div><label class="f" for="pLabels">Size</label>
+          <select id="pStyle"><option value="stucki">Best photo</option><option value="fs">Smooth</option><option value="atk">Crisp</option><option value="bayer">Pattern</option><option value="halftone">Newspaper dots</option><option value="pop">Pop art dots</option><option value="engrave">Engraving lines</option><option value="lineart">Ink lines (drawings, text)</option><option value="hatch">Pen hatching</option><option value="woodcut">Woodcut</option><option value="thr">Sketch</option></select></div>
+        <div id="pLabelsBox"><label class="f" for="pLabels">Size</label>
           <select id="pLabels"><option value="1">1 label</option><option value="2">2 labels tall</option><option value="3">3 labels tall</option><option value="4">4 labels tall</option></select></div>
       </div>
       <div class="row" style="margin-top:12px">

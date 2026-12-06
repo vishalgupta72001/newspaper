@@ -344,7 +344,61 @@ async function send(jobs, onProgress) {
 // -------------------------------------------------------------------- photo
 // A thermal head only makes black dots, so photos are dithered: grey becomes dot density.
 const PHOTO = { img: null, rot: 0, autoRot: true, fit: 'whole', zoom: 1, dx: 0, dy: 0, bright: -10, contrast: 20,
-  auto: true, sharp: 50, style: 'stucki', labels: 1, pages: [] };
+  auto: true, sharp: 50, detail: 35, edges: 0, style: 'stucki', kind: 'auto', art: 'none', guess: 'photo', labels: 1, pages: [] };
+// Each kind of picture wants different handling; Auto picks one by looking at the picture.
+const KINDS = {
+  photo: { label: 'a photo', style: 'stucki', sharp: 50, detail: 35, edges: 0, bright: -10, contrast: 20, color: .15 },
+  portrait: { label: 'a portrait', style: 'stucki', sharp: 30, detail: 15, edges: 0, bright: 0, contrast: 10, color: .3 },
+  art: { label: 'artwork', style: 'stucki', sharp: 55, detail: 40, edges: 30, bright: 0, contrast: 10, color: .5 },
+  line: { label: 'a drawing or text', style: 'lineart', sharp: 0, detail: 0, edges: 0, bright: 0, contrast: 20, color: 0 },
+};
+function guessKind(im) {                // line art is nearly all paper and ink; artwork has big flat areas
+  const s = Math.min(1, 160 / Math.max(im.width, im.height)), w = Math.max(8, Math.round(im.width * s)), h = Math.max(8, Math.round(im.height * s));
+  const g = mkCanvas(w, h).getContext('2d'); g.drawImage(im, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data, L = new Float32Array(w * h); let sat = 0;
+  for (let j = 0; j < L.length; j++) {
+    const r = d[j * 4], gg = d[j * 4 + 1], b = d[j * 4 + 2];
+    L[j] = r * .2126 + gg * .7152 + b * .0722; sat += (Math.max(r, gg, b) - Math.min(r, gg, b)) / 255;
+  }
+  let ext = 0, flat = 0, n = 0;
+  for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
+    const j = y * w + x; n++;
+    if (L[j] < 60 || L[j] > 200) ext++;
+    if (Math.abs(L[j] - L[j + 1]) < 2.5 && Math.abs(L[j] - L[j + w]) < 2.5) flat++;
+  }
+  sat /= L.length;
+  const srt = Float32Array.from(L).sort(), p90 = srt[Math.floor(srt.length * .9)];
+  let paper = 0; for (const v of L) if (Math.abs(v - p90) < 30) paper++;
+  paper /= L.length;                    // share of the picture that is bare paper (even old, yellowed paper)
+  if (sat < .15 && (paper > .38 || ext / n > .82)) return 'line';
+  if (flat / n > .42 || (flat / n < .04 && sat > .3)) return 'art';   // flat cartoon colour, or a busy painted surface
+  return 'photo';
+}
+// Art effects turn any picture into a hand-made print. They override the picture-type settings.
+const ARTS = {
+  ink: { label: 'Pen and ink drawing', style: 'hatch', sharp: 20, detail: 45, edges: 70, bright: 5, contrast: 15 },
+  woodcut: { label: 'Woodcut', style: 'woodcut', sharp: 30, detail: 50, edges: 60, bright: 0, contrast: 30 },
+  engrave: { label: 'Banknote engraving', style: 'engrave', sharp: 40, detail: 40, edges: 30, bright: 0, contrast: 20 },
+  pop: { label: 'Pop art', style: 'pop', sharp: 30, detail: 30, edges: 50, bright: 5, contrast: 35 },
+};
+function applyArt() {
+  if (PHOTO.art === 'none') return applyKind();
+  const p = ARTS[PHOTO.art];
+  for (const key of ['style', 'sharp', 'detail', 'edges', 'bright', 'contrast']) PHOTO[key] = p[key];
+  $('#pStyle').value = p.style;
+  for (const [id, key] of [['Sharp', 'sharp'], ['Detail', 'detail'], ['Edges', 'edges'], ['Bright', 'bright'], ['Contrast', 'contrast']]) {
+    $('#p' + id).value = PHOTO[key]; $('#o' + id).textContent = String(PHOTO[key]);
+  }
+}
+function applyKind() {
+  const k = PHOTO.kind === 'auto' ? PHOTO.guess : PHOTO.kind, p = KINDS[k];
+  for (const key of ['style', 'sharp', 'detail', 'edges', 'bright', 'contrast']) PHOTO[key] = p[key];
+  $('#pStyle').value = p.style;
+  for (const [id, key] of [['Sharp', 'sharp'], ['Detail', 'detail'], ['Edges', 'edges'], ['Bright', 'bright'], ['Contrast', 'contrast']]) {
+    $('#p' + id).value = PHOTO[key]; $('#o' + id).textContent = String(PHOTO[key]);
+  }
+  $('#kindNote').textContent = PHOTO.kind === 'auto' && PHOTO.img ? `Auto: this looks like ${p.label}.` : '';
+}
 const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
   3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
 
@@ -367,9 +421,11 @@ function photoGray(W, H) {
   g.translate(W / 2 + PHOTO.dx, H / 2 + PHOTO.dy); g.rotate(PHOTO.rot * Math.PI / 2); g.scale(sc, sc);
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, -im.width / 2, -im.height / 2);
   const d = g.getImageData(0, 0, W, H).data, L = new Float32Array(N), A = new Float32Array(N);
+  const cm = KINDS[PHOTO.kind === 'auto' ? PHOTO.guess : PHOTO.kind]?.color ?? .15;
   for (let i = 0, j = 0; j < N; i += 4, j++) {
     A[j] = d[i + 3] / 255;                                       // where the photo is (transparent = bare paper)
-    L[j] = A[j] ? d[i] * .2126 + d[i + 1] * .7152 + d[i + 2] * .0722 : 255;
+    // colour-aware grey: blend in the brightest channel so reds and blues don't sink into black
+    L[j] = A[j] ? (d[i] * .2126 + d[i + 1] * .7152 + d[i + 2] * .0722) * (1 - cm) + Math.max(d[i], d[i + 1], d[i + 2]) * cm : 255;
   }
   if (PHOTO.auto) {                                              // auto-levels: darkest 1% to black, brightest 1% to white
     const hist = new Uint32Array(256); let n = 0;
@@ -384,10 +440,29 @@ function photoGray(W, H) {
     const B = boxBlur(boxBlur(L, W, H, 2), W, H, 2), amt = PHOTO.sharp / 100 * 1.6;
     for (let j = 0; j < N; j++) if (A[j]) L[j] += amt * (L[j] - B[j]);
   }
+  if (PHOTO.detail > 0) {               // local contrast: pull out texture hidden in shadows and bright skies
+    const r = Math.max(4, Math.round(Math.min(W, H) / 40)), B = boxBlur(boxBlur(L, W, H, r), W, H, r);
+    const amt = PHOTO.detail / 100 * 1.2;
+    for (let j = 0; j < N; j++) if (A[j]) L[j] += amt * (L[j] - B[j]);
+  }
+  let E = null;
+  if (PHOTO.edges > 0) {                // outlines: edges found in the picture, drawn as thin ink lines
+    const Q = boxBlur(L, W, H, 1), amt = PHOTO.edges / 100 * 2.2; E = new Float32Array(N);
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const j = y * W + x;
+      const gx = Q[j - W + 1] + 2 * Q[j + 1] + Q[j + W + 1] - Q[j - W - 1] - 2 * Q[j - 1] - Q[j + W - 1];
+      const gy = Q[j + W - 1] + 2 * Q[j + W] + Q[j + W + 1] - Q[j - W - 1] - 2 * Q[j - W] - Q[j - W + 1];
+      E[j] = A[j] > .5 ? Math.max(0, Math.hypot(gx, gy) / 4 - 14) * amt : 0;
+    }
+  }
   const k = (100 + PHOTO.contrast) / 100, b = PHOTO.bright * 2.55 - (S.thr - 150) * 0.6;
+  const inked = PHOTO.style === 'hatch' || PHOTO.style === 'woodcut';   // drawn styles get solid outlines
   for (let j = 0; j < N; j++) {
-    let v = Math.max(0, Math.min(255, (L[j] - 128) * k + 128 + b));
-    v = 255 * Math.pow(v / 255, 1.35);                           // dots print small on label stock: deepen mids
+    let v = Math.max(0, Math.min(255, (L[j] - 128) * k + 128 + b - (E && !inked ? E[j] : 0)));
+    if (inked) {                                                 // drawn styles: lighter tones, crisp outlines
+      if (PHOTO.style === 'hatch') v = 255 - (255 - v) * .85;
+      if (E && E[j] > 16) v = 0;
+    } else v = 255 * Math.pow(v / 255, 1.35);                    // dots print small on label stock: deepen mids
     if (v > 247) v = 255; else if (v < 6) v = 0;                 // clean whites and solid blacks, no stray specks
     L[j] = v * A[j] + 255 * (1 - A[j]);
   }
@@ -413,7 +488,7 @@ function boxBlur(src, W, H, rad) {                               // separable bo
   }
   return out;
 }
-function dither(gray, W, H, style) {
+function dither(gray, W, H, style, ox = 0, oy = 0) {
   const px = new Uint8Array(W * H), e = gray;
   const KERNELS = {
     fs: [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]],
@@ -421,6 +496,11 @@ function dither(gray, W, H, style) {
     stucki: [[1, 0, 8], [2, 0, 4], [-2, 1, 2], [-1, 1, 4], [0, 1, 8], [1, 1, 4], [2, 1, 2],
       [-2, 2, 1], [-1, 2, 2], [0, 2, 4], [1, 2, 2], [2, 2, 1]].map(([x, y, f]) => [x, y, f / 42]),
   };
+  if (style === 'lineart') {            // ink lines: compare each dot with its neighbourhood, no grain at all
+    const M = boxBlur(e, W, H, 7);
+    for (let i = 0; i < W * H; i++) px[i] = e[i] < M[i] - 12 || e[i] < 70 ? 1 : 0;
+    return px;
+  }
   const taps = KERNELS[style];
   if (taps) {               // error diffusion, serpentine (alternate rows run backwards: no diagonal "worms")
     for (let y = 0; y < H; y++) {
@@ -434,19 +514,152 @@ function dither(gray, W, H, style) {
     }
     return px;
   }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = y * W + x, v = e[i];
+  // screens use poster-wide coordinates (ox, oy) so dots and lines run on across neighbouring labels
+  for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) {
+    const i = yy * W + xx, v = e[i], x = xx + ox, y = yy + oy, dark = (255 - v) / 255;
     if (style === 'bayer') px[i] = v < (BAYER[(y & 7) * 8 + (x & 7)] + .5) * 4 ? 1 : 0;
-    else if (style === 'halftone') {          // round dots on a 45° screen, 6-dot cells
-      const c = 6, u = (x + y) / Math.SQRT2, w = (x - y) / Math.SQRT2;
+    else if (style === 'halftone' || style === 'pop') {   // round dots on a 45° screen; pop art = big dots
+      const c = style === 'pop' ? 13 : 6, u = (x + y) / Math.SQRT2, w = (x - y) / Math.SQRT2;
       const fx = ((u % c) + c) % c / c - .5, fy = ((w % c) + c) % c / c - .5;
-      px[i] = Math.hypot(fx, fy) < Math.sqrt((255 - v) / 255 / Math.PI) ? 1 : 0;
+      px[i] = Math.hypot(fx, fy) < Math.sqrt(dark / Math.PI) ? 1 : 0;
+    } else if (style === 'hatch') {           // pen and ink: more crossing strokes the darker it gets
+      const w1 = 1.3 * Math.sin(y / 19), w2 = 1.3 * Math.sin(x / 23), P = 7;
+      const a = ((x + y + w1) % P + P) % P < 1.4, b = ((x - y + w2) % P + P) % P < 1.4;
+      const c = ((y + w2) % 5 + 5) % 5 < 1.1, d = ((x + w1) % 5 + 5) % 5 < 1.1;
+      px[i] = dark > .97 || (dark > .14 && a) || (dark > .36 && b) || (dark > .58 && c) || (dark > .8 && d) ? 1 : 0;
+    } else if (style === 'woodcut') {         // carved block: solid black, bare paper, and gouged lines between
+      const P = 8, ph = ((y + 2.6 * Math.sin(x / 29) + 1.8 * Math.sin((x - y) / 61)) % P + P) % P;
+      px[i] = dark > .62 ? 1 : dark < .18 ? 0 : Math.abs(ph - P / 2) < (dark - .18) / .44 * P / 2 + .5 ? 1 : 0;
+    } else if (style === 'engrave') {         // banknote engraving: wavy lines that swell in the shadows
+      const P = 6, ph = ((y + 2.2 * Math.sin(x / 23) + 1.4 * Math.sin((x + y) / 51)) % P + P) % P;
+      px[i] = Math.abs(ph - P / 2) < dark * P / 2 + (dark > .04 ? .35 : 0) ? 1 : 0;
     } else px[i] = v < 128 ? 1 : 0;
   }
   return px;
 }
+// ------------------------------------------------------------ wall poster
+// One picture spread over many labels. Each label is a window onto the big picture, so the
+// strips of bare paper between labels on the wall line up like window frames.
+const POSTER = { on: false, cols: 4, rows: 0, layout: 'grid', mix: 'same', frame: 'none', title: '', place: '',
+  nums: true, map: true, from: 1, tiles: [] };
+const PATCH = ['stucki', 'halftone', 'engrave', 'bayer', 'pop', 'fs'];
+const tileId = (r, c) => String.fromCharCode(65 + r) + (c + 1);
+function posterGeom() {
+  const Lw = Math.round(S.lw * 8), Lh = Math.round(S.lh * 8), m = Math.round(S.margin * 8);
+  const pageW = Math.min(Lw, 384), pw = pageW - 2 * m, ph = Lh - 2 * m;
+  const im = PHOTO.img, r = PHOTO.rot % 2, aspect = r ? im.height / im.width : im.width / im.height;
+  const brick = POSTER.layout === 'brick', cols = POSTER.cols;
+  const Wt = cols * Lw + (brick ? Lw / 2 : 0);
+  const rows = POSTER.rows || Math.max(1, Math.min(8, Math.round(Wt / aspect / Lh)));
+  return { Lw, Lh, m, pageW, pw, ph, cols, rows, brick, Wt: Math.round(Wt), Ht: rows * Lh, ox: (Lw - pw) / 2 };
+}
+function textStrip(t, w, h, px) {                    // tiny label number, drawn into the top margin
+  const c = mkCanvas(w, h), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#000'; g.font = `700 ${px}px Archivo, sans-serif`;
+  g.textBaseline = 'top'; g.fillText(t, 12, 1);
+  return toBW(c, h, 140);
+}
+function posterMap(gray, G) {                        // the instruction label: thumbnail + grid + ids
+  const W = G.pageW, H = G.Lh, c = mkCanvas(W, H), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#000';
+  g.font = '400 28px UnifrakturMaguntia, serif'; g.textAlign = 'center'; g.fillText('Wall map', W / 2, 34);
+  const boxW = W - 24, boxH = H - 100, s = Math.min(boxW / G.Wt, boxH / G.Ht), tw = Math.round(G.Wt * s), th = Math.round(G.Ht * s);
+  const x0 = Math.round((W - tw) / 2), y0 = 48, t = g.createImageData(tw, th);
+  for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
+    const v = gray[Math.min(G.Ht - 1, Math.floor(y / s)) * G.Wt + Math.min(G.Wt - 1, Math.floor(x / s))] * .6 + 90;
+    t.data.set([v, v, v, 255], (y * tw + x) * 4);
+  }
+  g.putImageData(t, x0, y0);
+  g.lineWidth = 2; g.font = `700 ${Math.max(11, Math.min(22, G.Lh * s * .38))}px Archivo, sans-serif`; g.textBaseline = 'middle';
+  for (const T of POSTER.tiles) {
+    const X = x0 + T.x * s, Y = y0 + T.y * s;
+    const cx = X + G.Lw * s / 2, cy = Y + G.Lh * s / 2, tw2 = g.measureText(T.id).width / 2 + 3, fh = parseInt(g.font.split(' ')[1]) / 2 + 2;
+    g.strokeRect(X + 1, Y + 1, G.Lw * s - 2, G.Lh * s - 2);
+    g.fillStyle = '#fff'; g.fillRect(cx - tw2, cy - fh, tw2 * 2, fh * 2); g.fillStyle = '#000'; g.fillText(T.id, cx, cy + 1);
+  }
+  g.font = '400 13px "Libre Baskerville", serif'; g.textBaseline = 'alphabetic';
+  g.fillText(`${POSTER.tiles.length} labels · ${Math.round(G.Wt / 8 / 10)} × ${Math.round(G.Ht / 8 / 10)} cm`, W / 2, H - 34);
+  g.fillText('Row A at the top, numbers left to right.', W / 2, H - 14);
+  const L = new Float32Array(W * H), d = g.getImageData(0, 0, W, H).data;
+  for (let j = 0; j < L.length; j++) L[j] = d[j * 4];
+  return { w: W, h: H, px: dither(L, W, H, 'bayer') };            // ordered dots keep the tiny thumbnail tidy
+}
+function posterPlaque(G) {                           // a museum-style caption card to hang beside the poster
+  const W = G.pageW, H = G.Lh, c = mkCanvas(W, H), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#000'; g.strokeStyle = '#000';
+  g.lineWidth = 3; g.strokeRect(14, 14, W - 28, H - 28); g.lineWidth = 1; g.strokeRect(22, 22, W - 44, H - 44);
+  const fit = (t, font, max) => { let s = max; do g.font = font.replace('#', s--); while (g.measureText(t).width > W - 70 && s > 12); };
+  g.textAlign = 'left'; const x = 40;
+  fit(POSTER.title.trim(), '700 #px "Libre Baskerville", serif', 32); g.fillText(POSTER.title.trim(), x, 84);
+  g.font = 'italic 400 17px "Libre Baskerville", serif';
+  if (POSTER.place.trim()) g.fillText(POSTER.place.trim(), x, 116);
+  g.fillText(new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), x, 142);
+  g.fillRect(x, 166, 60, 3);
+  const n = POSTER.tiles.length, styles = { stucki: 'fine grain', fs: 'smooth grain', atk: 'crisp grain', bayer: 'pattern',
+    halftone: 'newspaper dots', pop: 'pop art dots', engrave: 'engraved lines', thr: 'line art', lineart: 'ink lines', hatch: 'pen-and-ink hatching', woodcut: 'woodcut' };
+  const how = POSTER.mix === 'patch' ? 'a patchwork of dot styles' : styles[PHOTO.style] || 'dots';
+  g.font = '400 15px "Libre Baskerville", serif';
+  const lines = [`Thermal print in ${how}`, `on ${n} label${n > 1 ? 's' : ''} of ${S.lw} × ${S.lh} mm.`,
+    `${Math.round(G.Wt / 80)} × ${Math.round(G.Ht / 80)} cm, about ${(n * G.pw * G.ph / 1e6).toFixed(1)} million dots.`];
+  lines.forEach((t, i) => g.fillText(t, x, 200 + i * 24));
+  g.font = '700 12px Archivo, sans-serif'; g.fillText('NEWSPAPER PRESS · KATHMANDU', x, H - 40);
+  return toBW(c, H, 200);                                           // keep thin serif strokes
+}
+function renderPoster() {
+  if (PHOTO.autoRot) PHOTO.rot = 0;                                 // posters stay upright unless you press Rotate
+  const G = posterGeom(), keep = { fit: PHOTO.fit, autoRot: PHOTO.autoRot };
+  Object.assign(PHOTO, { fit: 'fill', autoRot: false });            // a poster always fills its wall
+  const gray = photoGray(G.Wt, G.Ht);
+  Object.assign(PHOTO, keep);
+  if (POSTER.frame !== 'none') {                                    // a frame drawn around the whole wall
+    const F = POSTER.frame === 'black' ? 52 : Math.min(G.Wt, G.Ht) * .22;
+    for (let y = 0; y < G.Ht; y++) for (let x = 0; x < G.Wt; x++) {
+      const ix = G.brick ? G.ox + G.Lw / 2 : G.ox, i = y * G.Wt + x;  // measured from where ink can actually land
+      const d = Math.max(0, Math.min(x - ix, y - G.m, G.Wt - 1 - ix - x, G.Ht - 1 - G.m - y));
+      if (POSTER.frame === 'black') { if (d < F) gray[i] = d < 22 || d > F - 8 ? 0 : 255; }  // double rule
+      else if (d < F) { const t = d / F, k = t * t * (3 - 2 * t); gray[i] = 255 - (255 - gray[i]) * k; }   // soft fade
+    }
+  }
+  POSTER.tiles = [];
+  for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++) {
+    if (POSTER.layout === 'checker' && (r + c) % 2) continue;      // every other label left as bare wall
+    const x = c * G.Lw + (G.brick && r % 2 ? G.Lw / 2 : 0), y = r * G.Lh;
+    const win = new Float32Array(G.pw * G.ph), wx = Math.round(x + G.ox), wy = y + G.m;
+    for (let j = 0; j < G.ph; j++) win.set(gray.subarray((wy + j) * G.Wt + wx, (wy + j) * G.Wt + wx + G.pw), j * G.pw);
+    const style = POSTER.mix === 'patch' ? PATCH[(r * 3 + c * (G.brick ? 1 : 2) + r * c) % PATCH.length] : PHOTO.style;
+    const pg = { w: G.pageW, h: G.Lh, px: new Uint8Array(G.pageW * G.Lh) };
+    blit({ w: G.pw, h: G.ph, px: dither(win, G.pw, G.ph, style, wx, wy) }, 0, G.ph, pg, (G.pageW - G.pw) / 2, G.m);
+    if (POSTER.nums) { const n = textStrip(tileId(r, c), G.pageW, G.m, 10); for (let j = 0; j < n.px.length; j++) pg.px[j] |= n.px[j]; }
+    POSTER.tiles.push({ id: tileId(r, c), x, y, pg });
+  }
+  const map = POSTER.map ? posterMap(gray, G) : null;
+  const plaque = POSTER.title.trim() ? posterPlaque(G) : null;
+  const from = Math.max(1, Math.min(POSTER.tiles.length, POSTER.from));
+  PHOTO.pages = [...(map && from === 1 ? [map] : []), ...POSTER.tiles.slice(from - 1).map(t => t.pg), ...(plaque ? [plaque] : [])];
+  // wall preview: each label where it will hang, bare paper where the head can't reach
+  const wall = mkCanvas(G.Wt, G.Ht), w = wall.getContext('2d');
+  w.fillStyle = '#d9d4ca'; w.fillRect(0, 0, G.Wt, G.Ht);
+  for (const T of POSTER.tiles) {
+    w.fillStyle = '#fff'; w.fillRect(T.x + 2, T.y + 2, G.Lw - 4, G.Lh - 4);
+    w.drawImage(toCanvas(T.pg), T.x + (G.Lw - G.pageW) / 2, T.y);
+  }
+  let view = wall;                                                  // seen from across the room, dots blend into grey:
+  while (view.width > 800) {                                        // shrink in halves so every dot is averaged in
+    const h = mkCanvas(Math.round(view.width / 2), Math.round(view.height / 2)), hg = h.getContext('2d');
+    hg.imageSmoothingQuality = 'high'; hg.drawImage(view, 0, 0, h.width, h.height); view = h;
+  }
+  view.dataset.dots = G.Wt; view.style.imageRendering = 'auto'; view.setAttribute('aria-label', 'Preview of the poster on the wall');
+  const kids = [view]; if (plaque) kids.push(toCanvas(plaque)); if (map) kids.push(toCanvas(map));
+  $('#pproofs').replaceChildren(...kids);
+  const n = PHOTO.pages.length, bytes = PHOTO.pages.reduce((a, p) => a + Math.ceil(p.w / 8) * p.h, 0);
+  const mins = Math.max(1, Math.round((bytes / S.chunk * S.delay + n * 1500) / 60000));
+  $('#pcount').textContent = `${G.cols} × ${G.rows} labels · ${Math.round(G.Wt / 80)} × ${Math.round(G.Ht / 80)} cm · ~${mins} min`;
+  $('#print').textContent = `Print poster (${n} label${n > 1 ? 's' : ''})`;
+}
 function renderPhoto() {
   if (!PHOTO.img) return;
+  if (POSTER.on && S.mode === 'labels') return renderPoster();
+  if (VIEW === 'photo') $('#print').textContent = 'Print photo';
   const a = photoArea(), bm = { w: a.w, h: a.h, px: dither(photoGray(a.w, a.h), a.w, a.h, PHOTO.style) };
   if (S.mode !== 'labels') PHOTO.pages = [bm];
   else PHOTO.pages = Array.from({ length: PHOTO.labels }, (_, n) => {   // slice across labels, keeping margins
@@ -468,6 +681,8 @@ async function loadPhoto(file) {
     try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
     catch { img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); }); }
     Object.assign(PHOTO, { img, rot: 0, autoRot: true, zoom: 1, dx: 0, dy: 0 }); $('#pZoom').value = 1; $('#oZoom').textContent = '1.0×';
+    try { PHOTO.guess = guessKind(img); } catch { PHOTO.guess = 'photo'; }
+    if (PHOTO.art !== 'none') applyArt(); else if (PHOTO.kind === 'auto') applyKind();
     renderPhoto(); status('Drag to move the picture, then print.');
   } catch { status('That file could not be opened as a picture.', true); }
 }
@@ -476,27 +691,36 @@ function bindPhoto() {
   $('#pCam').onchange = e => loadPhoto(e.target.files[0]);
   for (const [id, key, out, fmt] of [['#pZoom', 'zoom', '#oZoom', v => `${v.toFixed(1)}×`],
     ['#pBright', 'bright', '#oBright', String], ['#pContrast', 'contrast', '#oContrast', String],
-    ['#pSharp', 'sharp', '#oSharp', String]]) {
+    ['#pSharp', 'sharp', '#oSharp', String], ['#pDetail', 'detail', '#oDetail', String], ['#pEdges', 'edges', '#oEdges', String]]) {
     $(id).oninput = e => { PHOTO[key] = parseFloat(e.target.value); $(out).textContent = fmt(PHOTO[key]); photoRedraw(); };
   }
   $('#pStyle').onchange = e => { PHOTO.style = e.target.value; photoRedraw(); };
+  $('#pKind').onchange = e => { PHOTO.kind = e.target.value; applyArt(); photoRedraw(); };
+  $('#pArt').onchange = e => { PHOTO.art = e.target.value; applyArt(); photoRedraw(); };
   $('#pFit').onchange = e => { PHOTO.fit = e.target.value; PHOTO.dx = PHOTO.dy = 0; photoRedraw(); };
   $('#pAuto').onchange = e => { PHOTO.auto = e.target.checked; photoRedraw(); };
   $('#pLabels').onchange = e => { PHOTO.labels = +e.target.value; photoRedraw(); };
+  $('#pLayout').onchange = e => {
+    POSTER.on = e.target.value === 'poster'; $('#posterCard').hidden = !POSTER.on; $('#pLabelsBox').hidden = POSTER.on;
+    if (POSTER.on && S.mode !== 'labels') status('Wall posters need label paper. Switch Roll type to labels below.', true);
+    PHOTO.dx = PHOTO.dy = 0; photoRedraw();
+  };
+  for (const [id, key, num] of [['#wCols', 'cols', 1], ['#wRows', 'rows', 1], ['#wLay', 'layout'], ['#wMix', 'mix'], ['#wFrame', 'frame'], ['#wTitle', 'title'], ['#wPlace', 'place'], ['#wFrom', 'from', 1]])
+    $(id).onchange = e => { POSTER[key] = num ? +e.target.value || 0 : e.target.value; photoRedraw(); };
+  $('#wNums').onchange = e => { POSTER.nums = e.target.checked; photoRedraw(); };
+  $('#wMap').onchange = e => { POSTER.map = e.target.checked; photoRedraw(); };
   $('#pRotate').onclick = () => { PHOTO.autoRot = false; PHOTO.rot = (PHOTO.rot + 1) % 4; PHOTO.dx = PHOTO.dy = 0; photoRedraw(); };
   $('#pReset').onclick = () => {
-    Object.assign(PHOTO, { rot: 0, autoRot: true, zoom: 1, dx: 0, dy: 0, bright: -10, contrast: 20, sharp: 50, auto: true });
-    for (const [id, v, o] of [['#pZoom', 1, '1.0×'], ['#pBright', -10], ['#pContrast', 20], ['#pSharp', 50]]) {
-      $(id).value = v; $(id.replace('#p', '#o')).textContent = o || String(v);
-    }
-    $('#pAuto').checked = true; photoRedraw();
+    Object.assign(PHOTO, { rot: 0, autoRot: true, zoom: 1, dx: 0, dy: 0, auto: true });
+    $('#pZoom').value = 1; $('#oZoom').textContent = '1.0×';
+    $('#pAuto').checked = true; applyArt(); photoRedraw();      // back to the settings for this kind of picture
   };
   let drag = null;                                   // drag to pan, in printer dots
   const box = $('#pproofs');
   box.onpointerdown = e => { if (!PHOTO.img) return; drag = { x: e.clientX, y: e.clientY }; box.setPointerCapture(e.pointerId); };
   box.onpointermove = e => {
     if (!drag) return;
-    const c = box.querySelector('canvas'), k = c ? c.width / c.getBoundingClientRect().width : 1;
+    const c = box.querySelector('canvas'), k = c ? (+c.dataset.dots || c.width) / c.getBoundingClientRect().width : 1;
     PHOTO.dx += (e.clientX - drag.x) * k; PHOTO.dy += (e.clientY - drag.y) * k;
     drag = { x: e.clientX, y: e.clientY }; photoRedraw();
   };
