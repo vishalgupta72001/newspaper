@@ -1,9 +1,11 @@
 // Offline shell: the app opens without signal; the news itself always comes fresh.
-const CACHE = 'newspaper-v7';
+// The app's own files are always re-checked with the server (cache: 'no-cache'), so the page and its
+// script can never be from different versions; the browser's 10-minute cache is not trusted for them.
+const CACHE = 'newspaper-v8';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
   self.skipWaiting();
 });
 self.addEventListener('activate', e => {
@@ -14,9 +16,10 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   if (u.origin !== location.origin && !u.host.startsWith('fonts.g')) return; // APIs: always live
-  e.respondWith(fetch(e.request).then(r => {
+  const mine = u.origin === location.origin;
+  e.respondWith((mine ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request)).then(r => {
     const copy = r.clone();
     caches.open(CACHE).then(c => c.put(e.request, copy));
     return r;
-  }).catch(() => caches.match(e.request)));
+  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
 });
