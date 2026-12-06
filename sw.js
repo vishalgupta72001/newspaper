@@ -1,5 +1,5 @@
 // Offline shell: the app opens without signal; the news itself always comes fresh.
-const CACHE = 'newspaper-v6';
+const CACHE = 'newspaper-v7';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -22,6 +22,7 @@
   --mute:light-dark(#6b6862,#a19d95);--line:light-dark(#dedad2,#2e2d2b);--red:#c8102e;--ok:#1d7a46}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Archivo",system-ui,sans-serif;overflow-x:clip;
   padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 header{position:sticky;top:0;z-index:5;background:#111;color:#f4f2ee;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
@@ -45,6 +46,13 @@ main{max-width:560px;margin:0 auto;padding:16px}
 .pick input{position:absolute;width:1px;height:1px;opacity:0}
 .pick label:focus-within{outline:3px solid var(--red);outline-offset:2px}
 #pproofs{touch-action:none;cursor:grab;user-select:none}
+#dbox{display:grid;justify-items:center;background-size:cover;background-position:center;border-radius:10px}
+#dbox canvas{width:100%;max-width:400px;height:auto;background:#fff;border-radius:10px;image-rendering:pixelated;
+  touch-action:none;cursor:crosshair;box-shadow:0 1px 0 rgba(0,0,0,.08),0 6px 18px -8px rgba(0,0,0,.35)}
+#dbox.tracing canvas{opacity:.6}
+.tools{display:flex;gap:6px;margin-top:14px}
+.tools button{flex:1;padding:0 8px}
+.tools button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
 .slider{display:grid;grid-template-columns:7.5em 1fr 3em;align-items:center;gap:8px;min-height:40px}
 .slider span{font-size:14px;color:var(--mute)}.slider output{font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
 .slider input{width:100%;accent-color:var(--red)}
@@ -95,6 +103,40 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
   <div class="tabs" role="group" aria-label="What to print">
     <button id="tabPaper" aria-pressed="true">Newspaper</button>
     <button id="tabPhoto" aria-pressed="false">Photo</button>
+    <button id="tabDoodle" aria-pressed="false">Doodle</button>
+  </div>
+
+  <div id="viewDoodle" hidden>
+    <div class="date"><b>Doodle</b><span id="dcount"></span></div>
+    <div id="dbox"></div>
+    <div class="tools" role="group" aria-label="Drawing tool">
+      <button data-tool="pen" aria-pressed="true">Pen</button><button data-tool="eraser" aria-pressed="false">Eraser</button>
+      <button data-tool="text" aria-pressed="false">Text</button><button data-tool="stamp" aria-pressed="false">Stamp</button>
+    </div>
+    <div class="row" id="dTextRow" hidden style="margin-top:10px">
+      <input type="text" id="dText" placeholder="Type words, then tap the drawing" aria-label="Words to place">
+    </div>
+    <div id="dStampRow" hidden>
+      <label class="f" for="dStamp">Stamp, then tap the drawing</label>
+      <select id="dStamp"><option value="heart">Heart</option><option value="star">Star</option><option value="sun">Sun</option><option value="flower">Flower</option><option value="smile">Smiley</option><option value="om">Om</option></select>
+    </div>
+    <section class="card">
+      <div class="slider"><span>Size</span><input type="range" id="dSize" min="1" max="30" step="1" value="4"><output id="oSize">4</output></div>
+      <div class="row">
+        <div><label class="f" for="dSym">Drawing magic</label>
+          <select id="dSym"><option value="off">Normal</option><option value="mirror">Mirror (left = right)</option><option value="m6">Mandala, 6 petals</option><option value="m8">Mandala, 8 petals</option><option value="m12">Mandala, 12 petals</option></select></div>
+        <div><label class="f" for="dLabels">Size on paper</label>
+          <select id="dLabels"><option value="1">1 label</option><option value="2">2 labels tall</option><option value="3">3 labels tall</option></select></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="dUndo">Undo</button><button id="dClear">Clear</button>
+      </div>
+      <div class="pick">
+        <label>Trace over a photo<input type="file" id="dTrace" accept="image/*"></label>
+      </div>
+      <button id="dUntrace" hidden style="margin-top:10px;width:100%">Hide the photo</button>
+      <p class="hint">Draw with your finger. The page is the real label size, dot for dot. Your drawing is kept on the phone until you clear it. A traced photo shows faintly underneath and never prints.</p>
+    </section>
   </div>
 
   <div id="viewPhoto" hidden>

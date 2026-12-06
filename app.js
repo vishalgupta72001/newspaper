@@ -727,15 +727,123 @@ function bindPhoto() {
   box.onpointerup = box.onpointercancel = () => { drag = null; };
 }
 
+// ------------------------------------------------------------------- doodle
+// Draw straight onto a canvas the size of the printable label, in printer dots, so what you see is what prints.
+const DOODLE = { tool: 'pen', size: 4, sym: 'off', labels: 1, undo: [], cv: null, g: null, last: null };
+function doodleArea(n) {
+  const lw = Math.min(Math.round(S.lw * 8), 384), m = Math.round(S.margin * 8);
+  if (S.mode !== 'labels') return { w: 384, h: Math.round(384 * 1.25 * n), lw: 384, lh: 0, m: 0 };
+  const lh = Math.round(S.lh * 8);
+  return { w: lw - 2 * m, h: lh * n - 2 * m, lw, lh, m };
+}
+function doodleSetup(keep = true) {                     // (re)size the page; keep what is drawn when we can
+  const a = doodleArea(DOODLE.labels), old = DOODLE.cv;
+  const cv = mkCanvas(a.w, a.h), g = cv.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, a.w, a.h);
+  if (keep && old) g.drawImage(old, 0, 0);
+  else try { const src = localStorage.getItem('doodle'); if (keep && src) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0); im.src = src; } } catch {}
+  cv.id = 'dcanvas'; cv.setAttribute('aria-label', 'Drawing area. Draw with your finger.');
+  Object.assign(DOODLE, { cv, g }); $('#dbox').replaceChildren(cv); bindCanvas(cv);
+  $('#dcount').textContent = S.mode === 'labels' ? `${DOODLE.labels} label${DOODLE.labels > 1 ? 's' : ''} · ${S.lw}×${S.lh} mm` : 'Receipt roll';
+}
+const doodleSave = () => { try { localStorage.setItem('doodle', DOODLE.cv.toDataURL('image/png')); } catch {} };
+function symPoints(x, y) {                              // mirror and mandala: every stroke is repeated around the centre
+  const W = DOODLE.cv.width, H = DOODLE.cv.height, cx = W / 2, cy = H / 2;
+  if (DOODLE.sym === 'off') return [[x, y]];
+  if (DOODLE.sym === 'mirror') return [[x, y], [W - x, y]];
+  const n = +DOODLE.sym.slice(1), dx = x - cx, dy = y - cy, out = [];
+  for (let k = 0; k < n; k++) {
+    const t = k * 2 * Math.PI / n, c = Math.cos(t), s = Math.sin(t);
+    out.push([cx + dx * c - dy * s, cy + dx * s + dy * c], [cx - dx * c - dy * s, cy - dx * s + dy * c]);
+  }
+  return out;
+}
+function stamp(g, kind, x, y, r) {
+  g.save(); g.translate(x, y); g.lineWidth = Math.max(2, r / 10); g.strokeStyle = g.fillStyle = '#000'; g.beginPath();
+  if (kind === 'heart') { g.moveTo(0, r * .9); g.bezierCurveTo(-r * 1.3, -r * .1, -r * .6, -r * 1.1, 0, -r * .45);
+    g.bezierCurveTo(r * .6, -r * 1.1, r * 1.3, -r * .1, 0, r * .9); g.fill(); }
+  else if (kind === 'star') { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .42 : r;
+    g.lineTo(Math.cos(a) * q, Math.sin(a) * q); } g.closePath(); g.fill(); }
+  else if (kind === 'sun') { g.arc(0, 0, r * .45, 0, 7); g.stroke();
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; g.moveTo(Math.cos(a) * r * .62, Math.sin(a) * r * .62); g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.stroke(); }
+  else if (kind === 'flower') { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.moveTo(0, 0);
+    g.ellipse(Math.cos(a) * r * .5, Math.sin(a) * r * .5, r * .42, r * .22, a, 0, 7); } g.stroke(); g.beginPath(); g.arc(0, 0, r * .2, 0, 7); g.fill(); }
+  else if (kind === 'smile') { g.arc(0, 0, r, 0, 7); g.stroke(); g.beginPath(); g.arc(0, r * .1, r * .55, .15 * Math.PI, .85 * Math.PI); g.stroke();
+    g.beginPath(); g.arc(-r * .35, -r * .3, r * .1, 0, 7); g.arc(r * .35, -r * .3, r * .1, 0, 7); g.fill(); }
+  else if (kind === 'om') { g.font = `${r * 1.8}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ॐ', 0, r * .1); }
+  g.restore();
+}
+function bindCanvas(cv) {
+  const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  const line = (a, b) => {
+    const g = DOODLE.g, er = DOODLE.tool === 'eraser';
+    g.strokeStyle = er ? '#fff' : '#000'; g.lineWidth = er ? DOODLE.size * 4 : DOODLE.size; g.lineCap = g.lineJoin = 'round';
+    const A = symPoints(...a), B = symPoints(...b);
+    g.beginPath(); A.forEach((p, i) => { g.moveTo(...p); g.lineTo(...B[i]); }); g.stroke();
+  };
+  cv.onpointerdown = e => {
+    e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch {}
+    DOODLE.undo.push(DOODLE.g.getImageData(0, 0, cv.width, cv.height)); if (DOODLE.undo.length > 25) DOODLE.undo.shift();
+    const p = pos(e);
+    if (DOODLE.tool === 'text') {
+      const t = $('#dText').value.trim(); if (!t) { status('Type some words first, then tap where they go.', true); DOODLE.undo.pop(); return; }
+      const g = DOODLE.g; g.fillStyle = '#000'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `700 ${Math.max(16, DOODLE.size * 6)}px "Libre Baskerville", serif`;
+      for (const q of symPoints(...p)) g.fillText(t, ...q);
+      doodleSave(); return;
+    }
+    if (DOODLE.tool === 'stamp') { for (const q of symPoints(...p)) stamp(DOODLE.g, $('#dStamp').value, ...q, 14 + DOODLE.size * 4); doodleSave(); return; }
+    DOODLE.last = p; line(p, [p[0] + .01, p[1]]);
+  };
+  cv.onpointermove = e => { if (!DOODLE.last) return; const p = pos(e); line(DOODLE.last, p); DOODLE.last = p; };
+  cv.onpointerup = cv.onpointercancel = () => { if (DOODLE.last) doodleSave(); DOODLE.last = null; };
+}
+function doodlePages() {                                // ink → 1-bit pages, split across labels with their margins
+  const a = doodleArea(DOODLE.labels), bm = toBW(DOODLE.cv, DOODLE.cv.height, 128);
+  if (S.mode !== 'labels') return [bm];
+  return Array.from({ length: DOODLE.labels }, (_, n) => {
+    const pg = { w: a.lw, h: a.lh, px: new Uint8Array(a.lw * a.lh) };
+    const y0 = Math.max(0, n * a.lh - a.m), y1 = Math.min(a.h, (n + 1) * a.lh - a.m);
+    blit(bm, y0, y1, pg, Math.floor((a.lw - a.w) / 2), n ? 0 : a.m);
+    return pg;
+  });
+}
+function bindDoodle() {
+  document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
+    DOODLE.tool = b.dataset.tool;
+    document.querySelectorAll('[data-tool]').forEach(o => o.setAttribute('aria-pressed', o === b));
+    $('#dTextRow').hidden = DOODLE.tool !== 'text'; $('#dStampRow').hidden = DOODLE.tool !== 'stamp';
+  });
+  $('#dSize').oninput = e => { DOODLE.size = +e.target.value; $('#oSize').textContent = e.target.value; };
+  $('#dSym').onchange = e => { DOODLE.sym = e.target.value; };
+  $('#dLabels').onchange = e => { DOODLE.labels = +e.target.value; doodleSetup(); doodleSave(); };
+  $('#dUndo').onclick = () => { const s = DOODLE.undo.pop(); if (s) { DOODLE.g.putImageData(s, 0, 0); doodleSave(); } };
+  $('#dClear').onclick = () => {
+    DOODLE.undo.push(DOODLE.g.getImageData(0, 0, DOODLE.cv.width, DOODLE.cv.height));
+    DOODLE.g.fillStyle = '#fff'; DOODLE.g.fillRect(0, 0, DOODLE.cv.width, DOODLE.cv.height); doodleSave();
+    status('Cleared. Undo brings it back.');
+  };
+  $('#dTrace').onchange = e => {                       // a faint photo underneath to trace over; it never prints
+    const f = e.target.files[0]; if (!f) return;
+    $('#dbox').style.backgroundImage = `url("${URL.createObjectURL(f)}")`; $('#dbox').classList.add('tracing');
+    $('#dUntrace').hidden = false; status('Trace over the faint photo. Only your lines will print.');
+  };
+  $('#dUntrace').onclick = () => { $('#dbox').style.backgroundImage = ''; $('#dbox').classList.remove('tracing'); $('#dUntrace').hidden = true; };
+}
+
 // ----------------------------------------------------------------------- UI
 let DATA = null, PAGES = [], VIEW = 'paper';
 function setView(v) {
   VIEW = v;
-  $('#viewPaper').hidden = v !== 'paper'; $('#viewPhoto').hidden = v !== 'photo'; $('#weatherCard').hidden = v !== 'paper';
-  $('#tabPaper').setAttribute('aria-pressed', v === 'paper'); $('#tabPhoto').setAttribute('aria-pressed', v === 'photo');
-  $('#print').textContent = v === 'paper' ? 'Print today’s paper' : 'Print photo';
+  for (const k of ['paper', 'photo', 'doodle']) {
+    $('#view' + k[0].toUpperCase() + k.slice(1)).hidden = v !== k;
+    $('#tab' + k[0].toUpperCase() + k.slice(1)).setAttribute('aria-pressed', v === k);
+  }
+  $('#weatherCard').hidden = v !== 'paper';
+  $('#print').textContent = { paper: 'Print today’s paper', photo: 'Print photo', doodle: 'Print doodle' }[v];
   $('#refresh').hidden = v !== 'paper';
   if (v === 'photo') photoRedraw();
+  if (v === 'doodle' && !DOODLE.cv) doodleSetup();
 }
 function status(t, err = false) { $('#msg').textContent = t; $('#status').classList.toggle('err', err); }
 function meter(f) { $('#meter').style.display = f == null ? 'none' : 'block'; $('#meter b').style.width = `${Math.round((f || 0) * 100)}%`; }
@@ -765,8 +873,8 @@ async function doPrint() {
     await connect();                       // first await: keeps the tap's permission for the chooser
     if (VIEW === 'paper' && !PAGES.length) await refresh();
     try { lock = await navigator.wakeLock?.request('screen'); } catch {}
-    const pages = VIEW === 'photo' ? PHOTO.pages : PAGES;
-    const jobs = pages.map(pg => tspl(pg, S.mode === 'labels' ? S.gap : null, VIEW === 'photo' ? 15 : null));
+    const pages = VIEW === 'photo' ? PHOTO.pages : VIEW === 'doodle' ? doodlePages() : PAGES;
+    const jobs = pages.map(pg => tspl(pg, S.mode === 'labels' ? S.gap : null, VIEW !== 'paper' ? 15 : null));
     meter(0);
     await send(jobs, (f, n, of) => { meter(f); $('#pct').textContent = `${Math.round(f * 100)}%`;
       status(of > 1 ? `Printing label ${n} of ${of}…` : 'Printing…'); });
@@ -828,7 +936,8 @@ $('#today').textContent = today().toLocaleDateString('en-GB', { weekday: 'long',
 
 $('#tabPaper').onclick = () => setView('paper');
 $('#tabPhoto').onclick = () => setView('photo');
+$('#tabDoodle').onclick = () => setView('doodle');
 
-drawTodos(); drawSections(); bindPaper(); bindPhoto(); refresh();
+drawTodos(); drawSections(); bindPaper(); bindPhoto(); bindDoodle(); refresh();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
