@@ -289,14 +289,14 @@ function toCanvas(bm) {
   for (let j = 0; j < bm.px.length; j++) { const v = bm.px[j] ? 17 : 255; id.data.set([v, v, v, 255], j * 4); }
   g.putImageData(id, 0, 0); return c;
 }
-function tspl(bm, gapMm) {
+function tspl(bm, gapMm, density = null) {
   const W = Math.ceil(bm.w / 8) * 8, H = Math.ceil(bm.h / 8) * 8, bpr = W / 8;
   const data = new Uint8Array(bpr * H).fill(0xff);            // P1 wants 0 bits = black
   for (let y = 0; y < bm.h; y++) for (let x = 0; x < bm.w; x++)
     if (bm.px[y * bm.w + x]) data[y * bpr + (x >> 3)] &= ~(0x80 >> (x & 7));
   const enc = new TextEncoder();
   const head = enc.encode(`SIZE ${W / 8} mm,${H / 8} mm\n` + (gapMm != null ? `GAP ${gapMm} mm,0 mm\n` : '') +
-    `CLS\nDIRECTION 0\nBITMAP 0,0,${bpr},${H},0,`);
+    (density != null ? `DENSITY ${density}\n` : '') + `CLS\nDIRECTION 0\nBITMAP 0,0,${bpr},${H},0,`);
   const tail = enc.encode('\nPRINT 1,1\n'), out = new Uint8Array(head.length + data.length + tail.length);
   out.set(head); out.set(data, head.length); out.set(tail, head.length + data.length);
   return out;
@@ -343,7 +343,7 @@ async function send(jobs, onProgress) {
 
 // -------------------------------------------------------------------- photo
 // A thermal head only makes black dots, so photos are dithered: grey becomes dot density.
-const PHOTO = { img: null, rot: 0, zoom: 1, dx: 0, dy: 0, bright: 10, contrast: 15, style: 'fs', labels: 1, pages: [] };
+const PHOTO = { img: null, rot: 0, zoom: 1, dx: 0, dy: 0, bright: -10, contrast: 20, style: 'fs', labels: 1, pages: [] };
 const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
   3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
 
@@ -363,11 +363,11 @@ function photoGray(W, H) {
   g.translate(W / 2 + PHOTO.dx, H / 2 + PHOTO.dy); g.rotate(PHOTO.rot * Math.PI / 2); g.scale(sc, sc);
   g.imageSmoothingQuality = 'high'; g.drawImage(im, -im.width / 2, -im.height / 2);
   const d = g.getImageData(0, 0, W, H).data, out = new Float32Array(W * H);
-  const k = (100 + PHOTO.contrast) / 100, b = PHOTO.bright * 2.55;
+  const k = (100 + PHOTO.contrast) / 100, b = PHOTO.bright * 2.55 - (S.thr - 150) * 0.6;
   for (let i = 0, j = 0; j < out.length; i += 4, j++) {
     let v = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114;
     v = (v - 128) * k + 128 + b;
-    out[j] = 255 * Math.pow(Math.max(0, Math.min(255, v)) / 255, 0.85);   // thermal paper prints dark: lift mids
+    out[j] = 255 * Math.pow(Math.max(0, Math.min(255, v)) / 255, 1.35);   // dots print small on label stock: deepen mids
   }
   return out;
 }
@@ -427,9 +427,9 @@ function bindPhoto() {
   $('#pStyle').onchange = e => { PHOTO.style = e.target.value; photoRedraw(); };
   $('#pLabels').onchange = e => { PHOTO.labels = +e.target.value; photoRedraw(); };
   $('#pRotate').onclick = () => { PHOTO.rot = (PHOTO.rot + 1) % 4; PHOTO.dx = PHOTO.dy = 0; photoRedraw(); };
-  $('#pReset').onclick = () => { Object.assign(PHOTO, { rot: 0, zoom: 1, dx: 0, dy: 0, bright: 10, contrast: 15 });
-    for (const [id, v] of [['#pZoom', 1], ['#pBright', 10], ['#pContrast', 15]]) $(id).value = v;
-    $('#oZoom').textContent = '1.0×'; $('#oBright').textContent = '10'; $('#oContrast').textContent = '15'; photoRedraw(); };
+  $('#pReset').onclick = () => { Object.assign(PHOTO, { rot: 0, zoom: 1, dx: 0, dy: 0, bright: -10, contrast: 20 });
+    for (const [id, v] of [['#pZoom', 1], ['#pBright', -10], ['#pContrast', 20]]) $(id).value = v;
+    $('#oZoom').textContent = '1.0×'; $('#oBright').textContent = '-10'; $('#oContrast').textContent = '20'; photoRedraw(); };
   let drag = null;                                   // drag to pan, in printer dots
   const box = $('#pproofs');
   box.onpointerdown = e => { if (!PHOTO.img) return; drag = { x: e.clientX, y: e.clientY }; box.setPointerCapture(e.pointerId); };
@@ -481,7 +481,7 @@ async function doPrint() {
     if (VIEW === 'paper' && !PAGES.length) await refresh();
     try { lock = await navigator.wakeLock?.request('screen'); } catch {}
     const pages = VIEW === 'photo' ? PHOTO.pages : PAGES;
-    const jobs = pages.map(pg => tspl(pg, S.mode === 'labels' ? S.gap : null));
+    const jobs = pages.map(pg => tspl(pg, S.mode === 'labels' ? S.gap : null, VIEW === 'photo' ? 15 : null));
     meter(0);
     await send(jobs, (f, n, of) => { meter(f); $('#pct').textContent = `${Math.round(f * 100)}%`;
       status(of > 1 ? `Printing label ${n} of ${of}…` : 'Printing…'); });
