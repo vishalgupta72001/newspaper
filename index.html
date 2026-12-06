@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>Newspaper</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Archivo:wght@400;700&display=block" rel="stylesheet">
+<style>
+/* VOICE: a pressroom tool: calm, inky, exact.
+   IDEA: the morning edition coming off the press; the labels ARE the page.
+   PICTURE: the live label proofs, stacked like tear-off sheets.
+   COLOUR and TYPE: newsprint white, ink black, one press red; blackletter masthead, Baskerville, Archivo.
+   LAYOUT: one column; proofs on top, a fixed Print bar at the bottom, settings below the fold. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f4f2ee,#121212);--card:light-dark(#ffffff,#1c1c1c);--ink:light-dark(#111,#f1efe9);
+  --mute:light-dark(#6b6862,#a19d95);--line:light-dark(#dedad2,#2e2d2b);--red:#c8102e;--ok:#1d7a46}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Archivo",system-ui,sans-serif;overflow-x:clip;
+  padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:#111;color:#f4f2ee;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px}
+header h1{margin:0;font:400 30px/1 "UnifrakturMaguntia",serif;letter-spacing:.5px}
+.chip{font-size:13px;padding:6px 10px;border-radius:999px;background:#2a2a2a;color:#d8d4cc;white-space:nowrap;display:flex;gap:6px;align-items:center}
+.chip i{width:8px;height:8px;border-radius:50%;background:#777;display:block}
+.chip.on i{background:#3ccf7a}
+main{max-width:560px;margin:0 auto;padding:16px}
+.date{display:flex;justify-content:space-between;align-items:baseline;margin:2px 2px 12px;color:var(--mute);font-size:14px}
+.date b{color:var(--ink);font:700 18px "Libre Baskerville",serif}
+#proofs{display:grid;gap:14px;justify-items:center;min-height:240px}
+#proofs canvas{width:100%;max-width:400px;height:auto;background:#fff;border-radius:10px;image-rendering:pixelated;
+  box-shadow:0 1px 0 rgba(0,0,0,.08),0 6px 18px -8px rgba(0,0,0,.35)}
+.placeholder{align-self:center;color:var(--mute);text-align:center;padding:40px 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:16px}
+.card h2{margin:0 0 10px;font:700 17px "Libre Baskerville",serif}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1}
+label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input[type=text],input[type=number],select{width:100%;font:16px "Archivo",sans-serif;padding:10px 12px;border-radius:10px;
+  border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+input:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button{font:700 15px "Archivo",sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);cursor:pointer}
+button.x{flex:none;min-width:44px;padding:0;color:var(--mute)}
+ul.todo{list-style:none;margin:0 0 10px;padding:0}
+ul.todo li{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:4px 0}
+ul.todo li span{flex:1}
+ul.todo li span::before{content:"";display:inline-block;width:14px;height:14px;border:2px solid var(--ink);margin-right:10px;vertical-align:-2px}
+.toggles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.toggles label{display:flex;gap:10px;align-items:center;min-height:40px;font-size:15px}
+.toggles input{width:20px;height:20px;accent-color:var(--red)}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);
+  padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+#bar .in{max-width:560px;margin:0 auto;display:flex;gap:10px}
+#print{flex:1;background:var(--red);border-color:var(--red);color:#fff;font-size:17px;min-height:52px}
+#print:disabled{opacity:.6}
+#refresh{flex:none;min-height:52px}
+#status{max-width:560px;margin:0 auto 8px;font-size:14px;color:var(--mute);display:flex;justify-content:space-between;gap:10px}
+#status.err{color:var(--red)}
+.meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden;max-width:560px;margin:0 auto 10px;display:none}
+.meter b{display:block;height:100%;width:0;background:var(--red);transition:width .3s}
+details summary{cursor:pointer;font-weight:700;min-height:32px}
+@media (prefers-reduced-motion:reduce){.meter b{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Newspaper</h1>
+  <div class="chip" id="chip"><i></i><span>Printer off</span></div>
+</header>
+
+<main>
+  <div class="date"><b id="today">Today</b><span id="count"></span></div>
+  <div id="proofs"><div class="placeholder">Setting the type…</div></div>
+
+  <section class="card">
+    <h2>Today's list</h2>
+    <ul class="todo" id="todo"></ul>
+    <form class="row" id="todoForm">
+      <input type="text" id="todoIn" placeholder="Add a task" autocomplete="off" aria-label="New task">
+      <button type="submit" style="flex:none">Add</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Sections</h2>
+    <div class="toggles" id="sections"></div>
+  </section>
+
+  <section class="card">
+    <h2>Weather place</h2>
+    <form class="row" id="cityForm">
+      <input type="text" id="cityIn" placeholder="Search a city" aria-label="City">
+      <button type="submit" style="flex:none">Find</button>
+    </form>
+    <p class="hint" id="cityNow"></p>
+    <div id="cityHits"></div>
+  </section>
+
+  <section class="card">
+    <h2>Paper</h2>
+    <label class="f" for="mode">Roll type</label>
+    <select id="mode"><option value="labels">Label stickers (gap between labels)</option><option value="roll">Continuous receipt roll</option></select>
+    <div class="row" id="labelBox" style="align-items:flex-end">
+      <div><label class="f" for="lw">Label width, mm</label><input type="number" id="lw" inputmode="decimal"></div>
+      <div><label class="f" for="lh">Label height, mm</label><input type="number" id="lh" inputmode="decimal"></div>
+      <div><label class="f" for="gap">Gap, mm</label><input type="number" id="gap" inputmode="decimal"></div>
+    </div>
+    <label class="f" for="thr">Darkness</label>
+    <input type="range" id="thr" min="90" max="210" step="10" style="width:100%">
+    <details style="margin-top:12px"><summary>Bluetooth speed</summary>
+      <div class="row">
+        <div><label class="f" for="chunk">Bytes per write</label><input type="number" id="chunk"></div>
+        <div><label class="f" for="delay">Pause, ms</label><input type="number" id="delay"></div>
+      </div>
+      <p class="hint">20 bytes / 30 ms is what the P1 is known to accept. Raise the pause if prints come out garbled.</p>
+    </details>
+  </section>
+  <p class="hint" style="text-align:center;margin-top:18px">Works in Chrome on Android. Keep the Eleph-label app disconnected while printing.</p>
+</main>
+
+<div id="bar">
+  <div class="meter" id="meter"><b></b></div>
+  <div id="status"><span id="msg">Ready.</span><span id="pct"></span></div>
+  <div class="in">
+    <button id="refresh" aria-label="Refresh the news">Refresh</button>
+    <button id="print">Print today's paper</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
