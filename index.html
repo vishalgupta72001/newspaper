@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Archivo:wght@400;700&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Archivo:wght@400;700&family=Mukta:wght@700&display=block" rel="stylesheet">
 <style>
 /* VOICE: a pressroom tool: calm, inky, exact.
    IDEA: the morning edition coming off the press; the labels ARE the page.
@@ -220,6 +220,8 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
   <section class="card">
     <h2>Sections</h2>
     <div class="toggles" id="sections"></div>
+    <label for="nepalLang">Nepal news language</label>
+    <select id="nepalLang"><option value="roman">Roman Nepali</option><option value="ne">नेपाली</option><option value="en">English</option></select>
   </section>
 
   </div>
@@ -265,6 +267,6 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
   </div>
 </div>
 
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

@@ -10,10 +10,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const DEF = {
   city: { name: 'Kathmandu', lat: 27.7172, lon: 85.324 }, units: 'metric',
   mode: 'labels', lw: 55, lh: 45, gap: 2, margin: 1.5, thr: 150, chunk: 20, delay: 30,
-  sections: { weather: true, quote: true, todos: true, news: true, tech: true, dyk: false, onthisday: true },
+  sections: { weather: true, quote: true, todos: true, nepal: true, news: true, tech: true, dyk: false, onthisday: true },
+  nepalLang: 'roman',   // roman = Nepali in English letters, ne = Devanagari, en = English
   todos: ['Call the bank about the card', 'Buy milk, bread and eggs', '30 min walk after lunch'],
 };
-const SECTION_NAMES = { weather: 'Weather', quote: 'Quote', todos: 'To-do list', news: 'World news',
+const SECTION_NAMES = { weather: 'Weather', quote: 'Quote', todos: 'To-do list', nepal: 'Nepal news', news: 'World news',
   tech: 'Tech news', dyk: 'Did you know', onthisday: 'On this day' };
 let S;
 try {
@@ -49,6 +50,86 @@ const QUOTES = [
   ['Knowing is not enough; we must apply.', 'Goethe'], ['Slow and steady wins the race.', 'Aesop'], ['Begin anywhere.', 'John Cage'],
 ];
 
+// Roman Nepali: spells Devanagari headlines the way people type Nepali in chat ("sarkar", "chha", "bishwa").
+// Rules for when the silent "a" is kept or dropped, plus a short list of words the rules get wrong.
+const romanNepali = (() => {
+  const C = { क: 'k', ख: 'kh', ग: 'g', घ: 'gh', ङ: 'ng', च: 'ch', छ: 'chh', ज: 'j', झ: 'jh', ञ: 'n', ट: 't', ठ: 'th', ड: 'd', ढ: 'dh', ण: 'n',
+    त: 't', थ: 'th', द: 'd', ध: 'dh', न: 'n', प: 'p', फ: 'f', ब: 'b', भ: 'bh', म: 'm', य: 'y', र: 'r', ल: 'l', व: 'w', श: 'sh', ष: 'sh', स: 's', ह: 'h', ळ: 'l' };
+  const M = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ॅ': 'a' };
+  const V = { अ: 'a', आ: 'a', इ: 'i', ई: 'i', उ: 'u', ऊ: 'u', ऋ: 'ri', ए: 'e', ऐ: 'ai', ओ: 'o', औ: 'au', ऑ: 'o', ॐ: 'om' };
+  const WORDS = { काठमाडौं: 'Kathmandu', काठमाडौँ: 'Kathmandu', काठमाण्डौ: 'Kathmandu', नेपाल: 'Nepal', नेपाली: 'Nepali', देउवा: 'Deuba', ओली: 'Oli',
+    भारत: 'Bharat', चीन: 'Chin', पोखरा: 'Pokhara', एनसेल: 'Ncell', तर: 'tara', अब: 'aba', आज: 'aaja', किन: 'kina', सब: 'saba', जब: 'jaba', तब: 'taba',
+    ऐन: 'ain', जनता: 'janata', एमाले: 'UML', कांग्रेस: 'Congress', काङ्ग्रेस: 'Congress', रास्वपा: 'RSP', राप्रपा: 'RPP', माओवादी: 'Maobadi',
+    शाह: 'Shah', तानसेन: 'Tansen', फलफूल: 'falful', अनलाइन: 'online', बैंक: 'bank', बैङ्क: 'bank', रिपोर्ट: 'report', लाइसेन्स: 'license', ट्याक्टर: 'tractor' };
+  // spelled-out English letters: एमसीसी is MCC, केपी is KP
+  const ABC = { क्यू: 'Q', एक्स: 'X', वाई: 'Y', एफ: 'F', एच: 'H', एल: 'L', एम: 'M', एन: 'N', एस: 'S', आई: 'I', आर: 'R', यू: 'U', यु: 'U', बी: 'B', सी: 'C', डी: 'D', जी: 'G',
+    जे: 'J', के: 'K', पी: 'P', टी: 'T', भी: 'V', ए: 'A', ई: 'E', ओ: 'O' };
+  const ONE = new RegExp(Object.keys(ABC).join('|'), 'gu'), ALL = new RegExp(`^(${Object.keys(ABC).join('|')}){2,}$`, 'u');
+  const ENDS = /^(.{2,}?)(हरू|हरु|लाई|द्वारा|बाट|सँग|सहित|मार्फत|देखि|पछि|बारे|सभा|सम्म|भन्दा|मन्त्री|पालिका|को|का|की|कै|ले|मा)$/u;
+  const END = { सँग: 'sanga', मार्फत: 'marfat', बाट: 'bata', सहित: 'sahit', सम्म: 'samma', मन्त्री: 'mantri' };
+  function spell(w) {
+    const u = [];                                   // one entry per letter: c consonant, v vowel ('' = virama, null = silent-or-not "a")
+    for (const ch of w) {
+      const p = u[u.length - 1];
+      if (C[ch]) u.push({ ch, c: C[ch], v: null, n: '' });
+      else if (V[ch]) u.push({ ch, c: '', v: ch === 'आ' && !u.length ? 'aa' : V[ch], n: '' });
+      else if (ch === '्') { if (p) p.v = ''; }
+      else if (M[ch]) { if (p) p.v = M[ch]; }
+      else if (ch === 'ं' || ch === 'ँ') { if (p) p.n = 'n'; }
+      else if (ch === 'ः') { if (p) p.n = 'h'; }
+    }
+    const L = u.length - 1;
+    u.forEach((x, i) => {
+      const p = u[i - 1], q = u[i + 1];
+      if (x.ch === 'व' && (w[0] === 'व' && !i && q?.ch === 'र' || x.v === 'i' || x.v === '' && q?.ch === 'य' || i === L && i && x.v === null && p.v)) x.c = 'b';
+      if (x.ch === 'ज' && x.v === '' && q?.ch === 'ञ') { x.c = 'g'; q.c = 'y'; }
+      if (x.v !== null) return;
+      x.v = 'a';
+      if (x.n || !p) return;
+      if (i === L) {                                // end of the word
+        const joined = p.c && p.v === '';
+        if (joined) { if (/^(र्[टडक]|न्[टडस]|स्ट|क्स|ल्म)$/u.test(p.ch + '्' + x.ch)) x.v = ''; }
+        else if (!(x.ch === 'छ' || x.ch === 'ह' || x.ch === 'य' || x.ch === 'न' && (!p.c && i > 1 || p.v === 'ai' && p.c))) x.v = '';
+      } else if (i > 0 && p.v && (p.c || i > 1 || p.v === 'aa' || p.v === 'e') && q.c && /^(a|o)$/.test(q.v || '') && !/[वहय]/u.test(x.ch) && q.ch !== x.ch && !/[नमय]/u.test(q.ch)) x.v = '';
+    });
+    return u.map((x, i) => x.c + x.v + (x.n === 'n' && /^(b|p|m|f)/.test(u[i + 1]?.c || '') ? 'm' : x.n)).join('');
+  }
+  function word(w) {
+    if (WORDS[w]) return WORDS[w];
+    if (ALL.test(w)) return w.replace(ONE, x => ABC[x]);
+    const m = w.match(ENDS);
+    if (m && !/^[ा-्ँ-ः]/u.test(m[2]) && !m[1].endsWith('्')) { const a = word(m[1]); return a + (/^[A-Z]{2}|^Ncell/.test(a) ? '-' : '') + (END[m[2]] || spell(m[2])); }
+    if (/^राज[क-ह]/u.test(w) && w.length > 4) return 'raj' + spell(w.slice(3));
+    return spell(w);
+  }
+  return t => {                                     // headline in, Roman headline out
+    const s = t.normalize('NFD').replace(/[​-‍़]/g, '').replace(/[०-९]/g, d => d.charCodeAt(0) - 0x966).replace(/।/g, '.')
+      .replace(/[ऀ-ॣ॰-ॿ]+/g, word).replace(/\s+([:?!,.;])/g, '$1');
+    return s.replace(/[a-z]/i, c => c.toUpperCase());
+  };
+})();
+
+// Nepal headlines from Onlinekhabar's public WordPress API (it allows web apps); Nepal News is the Nepali backup.
+// The category ids keep national, political and economic news and leave out opinion, sport and foreign news.
+const NEPAL = {
+  ne: ['https://www.onlinekhabar.com/wp-json/wp/v2/posts?categories=78,79,6576&categories_exclude=110,118,72,152',
+    'https://www.nepalnews.com/wp-json/wp/v2/posts?'],
+  en: ['https://english.onlinekhabar.com/wp-json/wp/v2/posts?categories=2,3,6&categories_exclude=4431,40401'],
+};
+async function fetchNepal(lang) {
+  let err;
+  for (const u of NEPAL[lang === 'en' ? 'en' : 'ne']) {
+    try {
+      const r = await fetch(`${u}&per_page=4&_fields=title`, { signal: AbortSignal.timeout(12000) });
+      if (!r.ok) throw new Error(`${r.status} from ${new URL(u).host}`);
+      const items = (await r.json()).map(p => clean(p.title.rendered)).filter(Boolean).map(t => lang === 'roman' ? romanNepali(t) : t);
+      if (items.length) return { lang, items };
+      throw new Error('no headlines');
+    } catch (e) { err = e; }
+  }
+  throw err;
+}
+
 async function fetchAll() {
   const d = today(), out = {}, errs = [];
   const unit = S.units === 'imperial' ? 'fahrenheit' : 'celsius';
@@ -62,6 +143,7 @@ async function fetchAll() {
         unit: S.units === 'imperial' ? '°F' : '°C', place: S.city.name };
     }),
     wiki: getJSON(`https://en.wikipedia.org/api/rest_v1/feed/featured/${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`),
+    nepal: S.sections.nepal ? fetchNepal(S.nepalLang) : Promise.resolve(null),
     tech: getJSON('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=4')
       .then(j => j.hits.map(h => h.title)),
   };
@@ -82,7 +164,7 @@ async function fetchAll() {
 
 // -------------------------------------------------------------------- layout
 const FONT = { masthead: ['400', 'UnifrakturMaguntia'], headline: ['700', 'Libre Baskerville'], body: ['400', 'Libre Baskerville'],
-  italic: ['italic 400', 'Libre Baskerville'], sans: ['700', 'Archivo'], sansReg: ['400', 'Archivo'] };
+  italic: ['italic 400', 'Libre Baskerville'], sans: ['700', 'Archivo'], sansReg: ['400', 'Archivo'], nepali: ['700', 'Mukta'] };
 const mkCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 class Paper {
@@ -140,14 +222,14 @@ class Paper {
     }
     this.y += t;
   }
-  section(title) {
+  section(title, nepali = false) {
     this.after = false; this.mark();
-    const f = this.f('sans', 16), h = Math.round(f.size * 1.7);
+    const f = this.f(nepali ? 'nepali' : 'sans', nepali ? 20 : 16), h = Math.round(this.px(16) * 1.7);
     this.space(10); this.ensure(h);
     this.rect(this.m, this.y, this.w - this.m, this.y + h);
     const room = this.w - 2 * this.m - this.px(16), up = title.toUpperCase();
     let label = up;
-    for (const sep of ['  ', ' ', '']) { label = sep ? [...up].join(sep) : up; if (this.tw(label, f) <= room) break; }
+    if (!nepali /* spacing would split Devanagari letters */) for (const sep of ['  ', ' ', '']) { label = sep ? [...up].join(sep) : up; if (this.tw(label, f) <= room) break; }
     this.draw(label, (this.w - this.tw(label, f)) / 2, this.y + h / 2 + this.px(1), f, '#fff', 'middle');
     this.y += h + this.px(8); this.after = true;
   }
@@ -247,6 +329,14 @@ function render(data) {
   if (on.quote && data.quote) { p.section('Thought for the day'); p.quote(data.quote); }
   const todos = S.todos.filter(Boolean);
   if (on.todos && todos.length) { p.section("Today's list"); p.checklist(todos); }
+  if (on.nepal && data.nepal?.items.length) {
+    const ne = data.nepal.lang === 'ne';
+    p.section(ne ? 'नेपाल' : data.nepal.lang === 'roman' ? 'Nepal khabar' : 'Nepal', ne);
+    data.nepal.items.forEach((t, i) => { if (i) { p.rule(1, { dotted: true }); p.space(6); }
+      if (!ne) return p.item(t, 'headline', 14);
+      p.mark(); p.space(6); p.text(t, p.f('nepali', 19), { lead: 1.35 }); p.space(4);   // room for the vowel signs above the line
+    });
+  }
   if (on.news && data.news?.length) { p.section('World'); data.news.forEach((t, i) => { if (i) { p.rule(1, { dotted: true }); p.space(6); } p.item(t, 'headline', 14); }); }
   if (on.tech && data.tech?.length) { p.section('Tech'); data.tech.forEach((t, i) => { if (i) { p.rule(1, { dotted: true }); p.space(6); } p.item(t, 'headline', 15); }); }
   if (on.dyk && data.dyk?.length) { p.section('Did you know'); data.dyk.forEach(t => p.item(t, 'body', 13)); }
@@ -859,6 +949,7 @@ async function refresh() {
   try {
     await Promise.all(['400 20px "UnifrakturMaguntia"', '400 20px "Libre Baskerville"', '700 20px "Libre Baskerville"',
       'italic 400 20px "Libre Baskerville"', '700 20px "Archivo"', '400 20px "Archivo"'].map(f => document.fonts.load(f)));
+    await document.fonts.load('700 20px "Mukta"', 'नेपाल').catch(() => {});
     const { data, errs } = await fetchAll();
     DATA = data; redraw();
     status(errs.length ? `Ready. Couldn't load: ${errs.join(', ')}.` : 'Ready to print.', !!errs.length);
@@ -899,7 +990,7 @@ function drawSections() {
   $('#sections').replaceChildren(...Object.keys(SECTION_NAMES).map(k => {
     const l = document.createElement('label'), c = document.createElement('input');
     c.type = 'checkbox'; c.checked = !!S.sections[k];
-    c.onchange = () => { S.sections[k] = c.checked; save(); redraw(); };
+    c.onchange = () => { S.sections[k] = c.checked; save(); if (k === 'nepal' && c.checked && !DATA?.nepal) refresh(); else redraw(); };
     l.append(c, SECTION_NAMES[k]); return l;
   }));
 }
@@ -930,6 +1021,8 @@ $('#cityForm').onsubmit = async e => {
     }));
   } catch (err) { box.textContent = `Search failed: ${err.message}`; }
 };
+$('#nepalLang').value = S.nepalLang;
+$('#nepalLang').onchange = e => { S.nepalLang = e.target.value; save(); refresh(); };
 $('#refresh').onclick = refresh;
 $('#print').onclick = doPrint;
 $('#today').textContent = today().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
