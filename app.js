@@ -10,11 +10,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const DEF = {
   city: { name: 'Kathmandu', lat: 27.7172, lon: 85.324 }, units: 'metric',
   mode: 'labels', lw: 55, lh: 45, gap: 2, margin: 1.5, thr: 150, chunk: 20, delay: 30,
-  sections: { weather: true, quote: true, todos: true, nepal: true, news: true, tech: true, dyk: false, onthisday: true },
+  sections: { weather: true, gold: true, quote: true, todos: true, nepal: true, news: true, tech: true, dyk: false, onthisday: true },
   nepalLang: 'roman',   // roman = Nepali in English letters, ne = Devanagari, en = English
+  nepalDetail: true,     // true = 3 stories with what happened, false = 4 headlines
   todos: ['Call the bank about the card', 'Buy milk, bread and eggs', '30 min walk after lunch'],
 };
-const SECTION_NAMES = { weather: 'Weather', quote: 'Quote', todos: 'To-do list', nepal: 'Nepal news', news: 'World news',
+const SECTION_NAMES = { weather: 'Weather', gold: 'Gold & silver', quote: 'Quote', todos: 'To-do list', nepal: 'Nepal news', news: 'World news',
   tech: 'Tech news', dyk: 'Did you know', onthisday: 'On this day' };
 let S;
 try {
@@ -60,13 +61,15 @@ const romanNepali = (() => {
   const WORDS = { काठमाडौं: 'Kathmandu', काठमाडौँ: 'Kathmandu', काठमाण्डौ: 'Kathmandu', नेपाल: 'Nepal', नेपाली: 'Nepali', देउवा: 'Deuba', ओली: 'Oli',
     भारत: 'Bharat', चीन: 'Chin', पोखरा: 'Pokhara', एनसेल: 'Ncell', तर: 'tara', अब: 'aba', आज: 'aaja', किन: 'kina', सब: 'saba', जब: 'jaba', तब: 'taba',
     ऐन: 'ain', जनता: 'janata', एमाले: 'UML', कांग्रेस: 'Congress', काङ्ग्रेस: 'Congress', रास्वपा: 'RSP', राप्रपा: 'RPP', माओवादी: 'Maobadi',
-    शाह: 'Shah', तानसेन: 'Tansen', फलफूल: 'falful', अनलाइन: 'online', बैंक: 'bank', बैङ्क: 'bank', रिपोर्ट: 'report', लाइसेन्स: 'license', ट्याक्टर: 'tractor' };
+    शाह: 'Shah', तानसेन: 'Tansen', फलफूल: 'falful', अनलाइन: 'online', बैंक: 'bank', बैङ्क: 'bank', रिपोर्ट: 'report', लाइसेन्स: 'license', ट्याक्टर: 'tractor', ट्र्याक्टर: 'tractor', धनकुटा: 'Dhankuta', चितवन: 'Chitwan', ललितपुर: 'Lalitpur', भक्तपुर: 'Bhaktapur', सप्तरी: 'Saptari', राजविराज: 'Rajbiraj',
+    विराटनगर: 'Biratnagar', वीरगञ्ज: 'Birgunj', वीरगन्ज: 'Birgunj', जनकपुर: 'Janakpur', बुटवल: 'Butwal', रामचन्द्र: 'Ramchandra', पौडेल: 'Paudel', रवि: 'Rabi', लामिछाने: 'Lamichhane',
+    स्वर्णिम: 'Swarnim', वाग्ले: 'Wagle', बालेन: 'Balen', वालेन्द्र: 'Balendra', गगन: 'Gagan', थापा: 'Thapa', प्रचण्ड: 'Prachanda', दाहाल: 'Dahal', कोइराला: 'Koirala' };
   // spelled-out English letters: एमसीसी is MCC, केपी is KP
   const ABC = { क्यू: 'Q', एक्स: 'X', वाई: 'Y', एफ: 'F', एच: 'H', एल: 'L', एम: 'M', एन: 'N', एस: 'S', आई: 'I', आर: 'R', यू: 'U', यु: 'U', बी: 'B', सी: 'C', डी: 'D', जी: 'G',
     जे: 'J', के: 'K', पी: 'P', टी: 'T', भी: 'V', ए: 'A', ई: 'E', ओ: 'O' };
   const ONE = new RegExp(Object.keys(ABC).join('|'), 'gu'), ALL = new RegExp(`^(${Object.keys(ABC).join('|')}){2,}$`, 'u');
-  const ENDS = /^(.{2,}?)(हरू|हरु|लाई|द्वारा|बाट|सँग|सहित|मार्फत|देखि|पछि|बारे|सभा|सम्म|भन्दा|मन्त्री|पालिका|को|का|की|कै|ले|मा)$/u;
-  const END = { सँग: 'sanga', मार्फत: 'marfat', बाट: 'bata', सहित: 'sahit', सम्म: 'samma', मन्त्री: 'mantri' };
+  const ENDS = /^(.{2,}?)(हरू|हरु|लाई|द्वारा|बाट|सँग|सहित|मार्फत|अनुसार|सम्बन्धी|अन्तर्गत|लगायत|मध्ये|सँगै|भित्र|देखि|पछि|बारे|सभा|सम्म|भन्दा|मन्त्री|पालिका|को|का|की|कै|ले|मा)$/u;
+  const END = { अनुसार: ' anusar', सम्बन्धी: ' sambandhi', अन्तर्गत: ' antargat', लगायत: ' lagayat', मध्ये: 'madhye', भित्र: 'bhitra', सँग: 'sanga', मार्फत: 'marfat', बाट: 'bata', सहित: 'sahit', सम्म: 'samma', मन्त्री: 'mantri' };
   function spell(w) {
     const u = [];                                   // one entry per letter: c consonant, v vowel ('' = virama, null = silent-or-not "a")
     for (const ch of w) {
@@ -116,13 +119,32 @@ const NEPAL = {
     'https://www.nepalnews.com/wp-json/wp/v2/posts?'],
   en: ['https://english.onlinekhabar.com/wp-json/wp/v2/posts?categories=2,3,6&categories_exclude=4431,40401'],
 };
+// The point of a story: where it happened and its first sentence (a second one only if both are short).
+function storyLead(html) {
+  let t = clean(html).replace(/\s+([।,])/g, '$1').replace(/\s*\([^)]{1,40}\)/g, ''), place = '';   // asides in brackets go
+  const open = /\[…\]\s*$/.test(t); t = t.replace(/\s*\[…\]\s*$/, '');
+  const m = t.match(/^[०-९]{1,2}\s+[^\s,।]+,\s*([^।,]{2,25})।\s*/) || t.match(/^([^\s।,]{2,20})।\s*/) || t.match(/^([A-Z][A-Za-z ]{2,20}), [A-Z][a-z]+ \d{1,2}[.:]?\s+/);
+  if (m) { place = m[1].trim(); t = t.slice(m[0].length); }
+  const parts = t.split(/(?<=।)\s*|(?<=[.?!][’”]?)\s+(?=[A-Z‘“])/).filter(Boolean);
+  if (open && parts.length > 1 && !/[।.?!][’”]?$/.test(parts[parts.length - 1])) parts.pop();
+  let out = '';
+  for (const x of parts) { if (out && (out + x).length > 120) break; out += (out ? ' ' : '') + x; }   // a second sentence only if both are short
+  const n = c => out.split(c).length;
+  if (n('‘') > n('’')) out = out.slice(0, out.lastIndexOf('‘')).replace(/[^।.]*$/, '') || out;   // no half-finished quotation
+  if (out.length > 170) { const c = out.lastIndexOf(',', 170); out = (c > 90 ? out.slice(0, c) : out.slice(0, 170).replace(/\s+\S*$/, '')) + ' …'; }
+  return { place, text: out.trim() };
+}
 async function fetchNepal(lang) {
   let err;
   for (const u of NEPAL[lang === 'en' ? 'en' : 'ne']) {
     try {
-      const r = await fetch(`${u}&per_page=4&_fields=title`, { signal: AbortSignal.timeout(12000) });
+      const r = await fetch(`${u}&per_page=4&_fields=title,excerpt`, { signal: AbortSignal.timeout(12000) });
       if (!r.ok) throw new Error(`${r.status} from ${new URL(u).host}`);
-      const items = (await r.json()).map(p => clean(p.title.rendered)).filter(Boolean).map(t => lang === 'roman' ? romanNepali(t) : t);
+      const items = (await r.json()).map(p => {
+        const ro = t => lang === 'roman' ? t.split(/(?<=।)\s*/).map(romanNepali).join(' ') : t;
+        const { place, text } = storyLead(p.excerpt?.rendered);
+        return { title: ro(clean(p.title.rendered)), place: ro(place), text: ro(text) };
+      }).filter(x => x.title);
       if (items.length) return { lang, items };
       throw new Error('no headlines');
     } catch (e) { err = e; }
@@ -143,6 +165,8 @@ async function fetchAll() {
         unit: S.units === 'imperial' ? '°F' : '°C', place: S.city.name };
     }),
     wiki: getJSON(`https://en.wikipedia.org/api/rest_v1/feed/featured/${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`),
+    // daily FENEGOSIDA rates, saved to this site each morning by .github/workflows/prices.yml
+    prices: getJSON(`prices.json?d=${d.toDateString()}`),
     nepal: S.sections.nepal ? fetchNepal(S.nepalLang) : Promise.resolve(null),
     tech: getJSON('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=4')
       .then(j => j.hits.map(h => h.title)),
@@ -164,7 +188,7 @@ async function fetchAll() {
 
 // -------------------------------------------------------------------- layout
 const FONT = { masthead: ['400', 'UnifrakturMaguntia'], headline: ['700', 'Libre Baskerville'], body: ['400', 'Libre Baskerville'],
-  italic: ['italic 400', 'Libre Baskerville'], sans: ['700', 'Archivo'], sansReg: ['400', 'Archivo'], nepali: ['700', 'Mukta'] };
+  italic: ['italic 400', 'Libre Baskerville'], sans: ['700', 'Archivo'], sansReg: ['400', 'Archivo'], nepali: ['700', 'Mukta'], nepaliText: ['500', 'Mukta'] };
 const mkCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 class Paper {
@@ -256,6 +280,35 @@ class Paper {
     this.text(`Sunrise ${w.sunrise}  ·  Sunset ${w.sunset}`, s, { align: 'center', lead: 1.3 });
     if (w.place) this.text(w.place.toUpperCase(), this.f('sans', 12), { align: 'center' });
   }
+  prices(pr, lang) {                               // gold and silver in a bold double box, so they stand out
+    const rs = n => 'Rs ' + n.toLocaleString('en-IN'), rows = [['GOLD', 'Hallmark, 1 tola', pr.gold], ['SILVER', '1 tola', pr.silver]];
+    const top = this.y, pad = this.px(10), rowH = this.px(54), h = 2 * pad + rows.length * rowH + this.px(20);
+    this.ensure(h + 10);
+    const L = this.m, R = this.w - this.m, t = this.px(3);
+    this.rect(L, top, R, top + t - 1); this.rect(L, top + h - t, R, top + h - 1); this.rect(L, top, L + t - 1, top + h); this.rect(R - t + 1, top, R, top + h);
+    const i = this.px(6);
+    this.g.lineWidth = 1; this.g.strokeStyle = '#000'; this.g.strokeRect(L + i + .5, top + i + .5, R - L - 2 * i, h - 2 * i);
+    let y = top + pad + this.px(2);
+    rows.forEach(([name, unit, x], k) => {
+      if (k) this.rect(L + this.px(14), y - this.px(6), R - this.px(14), y - this.px(6));
+      const big = this.f('headline', 25), small = this.f('sansReg', 12), lab = this.f('sans', 15);
+      this.draw(name, L + this.px(16), y + this.px(4), lab);
+      this.draw(unit, L + this.px(16), y + this.px(24), small);
+      const price = rs(x.tola), pw = this.tw(price, big), right = R - this.px(16);
+      this.draw(price, right - pw, y, big);
+      if (x.change) {
+        const up = x.change > 0, ch = `${Math.abs(x.change).toLocaleString('en-IN')}`, cf = this.f('sans', 12), cw = this.tw(ch, cf);
+        const ty = y + big.size + this.px(4), a = this.px(5), ax = right - cw - this.px(8);
+        this.draw(ch, right - cw, ty, cf);
+        this.g.beginPath(); this.g.moveTo(ax - a, up ? ty + 2 * a : ty); this.g.lineTo(ax + a, up ? ty + 2 * a : ty); this.g.lineTo(ax, up ? ty : ty + 2 * a); this.g.fill();
+      }
+      y += rowH;
+    });
+    const when = new Date(pr.date + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const note = { ne: `${when} को दर`, roman: `${when} ko rate` }[lang] || `Rate of ${when}`;
+    this.draw(note, (this.w - this.tw(note, this.f(lang === 'ne' ? 'nepaliText' : 'italic', 12))) / 2, top + h - pad - this.px(14), this.f(lang === 'ne' ? 'nepaliText' : 'italic', 12));
+    this.y = top + h + this.px(4);
+  }
   quote([t, who]) {
     const q = this.f('headline', 38); this.ensure(q.size);
     this.draw('“', this.m, this.y - this.px(4), q); this.space(6);
@@ -326,23 +379,31 @@ function render(data) {
   p.masthead(d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }), `No. ${day}`);
   const on = S.sections;
   if (on.weather && data.weather) { p.section('Weather'); p.weather(data.weather); }
+  if (on.gold && data.prices?.gold) {
+    const lang = S.nepalLang;
+    p.section({ ne: 'सुन–चाँदी', roman: 'Sun-chandi' }[lang] || 'Gold & silver', lang === 'ne'); p.prices(data.prices, lang);
+  }
   if (on.quote && data.quote) { p.section('Thought for the day'); p.quote(data.quote); }
   const todos = S.todos.filter(Boolean);
   if (on.todos && todos.length) { p.section("Today's list"); p.checklist(todos); }
   if (on.nepal && data.nepal?.items.length) {
     const ne = data.nepal.lang === 'ne';
     p.section(ne ? 'नेपाल' : data.nepal.lang === 'roman' ? 'Nepal khabar' : 'Nepal', ne);
-    data.nepal.items.forEach((t, i) => { if (i) { p.rule(1, { dotted: true }); p.space(6); }
-      if (!ne) return p.item(t, 'headline', 14);
-      p.mark(); p.space(6); p.text(t, p.f('nepali', 19), { lead: 1.35 }); p.space(4);   // room for the vowel signs above the line
+    data.nepal.items.slice(0, S.nepalDetail ? 3 : 4).forEach((x, i) => {
+      if (i) { p.rule(1, { dotted: true }); p.space(6); }
+      const more = S.nepalDetail && x.text ? (x.place ? x.place + ' – ' : '') + x.text : '';
+      if (!ne) { p.item(x.title, 'headline', more ? 16 : 14); if (more) { p.text(more, p.f('body', 14), { lead: 1.4 }); p.space(8); } return; }
+      p.mark(); p.space(6); p.text(x.title, p.f('nepali', more ? 21 : 19), { lead: 1.35 }); p.space(4);   // room for the vowel signs above the line
+      if (more) { p.space(4); p.text(more, p.f('nepaliText', 18), { lead: 1.4 }); p.space(6); }
     });
   }
   if (on.news && data.news?.length) { p.section('World'); data.news.forEach((t, i) => { if (i) { p.rule(1, { dotted: true }); p.space(6); } p.item(t, 'headline', 14); }); }
   if (on.tech && data.tech?.length) { p.section('Tech'); data.tech.forEach((t, i) => { if (i) { p.rule(1, { dotted: true }); p.space(6); } p.item(t, 'headline', 15); }); }
   if (on.dyk && data.dyk?.length) { p.section('Did you know'); data.dyk.forEach(t => p.item(t, 'body', 13)); }
   if (on.onthisday && data.onthisday?.length) { p.section('On this day'); data.onthisday.forEach(([y, t]) => p.dated(y, t)); }
+  const foot = p.y - p.px(4);
   p.footer(`Printed ${pad(d.getHours())}:${pad(d.getMinutes())} · Have a good day`);
-  return { bm: toBW(p.c, p.y, S.thr), breaks: p.breaks.filter(b => b > 0 && b < p.y) };
+  return { bm: toBW(p.c, p.y, S.thr), foot, breaks: p.breaks.filter(b => b > 0 && b < p.y) };
 }
 
 // --------------------------------------------------------- bitmaps & labels
@@ -355,13 +416,13 @@ const blankRow = (bm, y) => { for (let x = 0, o = y * bm.w; x < bm.w; x++) if (b
 function blit(src, y0, y1, dst, dx, dy) {
   for (let y = y0; y < y1; y++) dst.px.set(src.px.subarray(y * src.w, (y + 1) * src.w), (dy + y - y0) * dst.w + dx);
 }
-function paginate({ bm, breaks }) {
+function paginate({ bm, breaks, foot }) {
   if (S.mode !== 'labels') return [bm];
   const lw = Math.min(Math.round(S.lw * 8), 384), lh = Math.round(S.lh * 8), m = Math.round(S.margin * 8), room = lh - 2 * m;
   const pages = []; let y = 0;
   while (y < bm.h) {
     while (y < bm.h && blankRow(bm, y)) y++;
-    if (y >= bm.h) break;
+    if (y >= bm.h || (pages.length && y >= foot)) break;      // never spend a label on the footer alone
     let end = Math.min(y + room, bm.h);
     if (end < bm.h) {
       const fits = breaks.filter(b => b > y + room * .3 && b <= end);
@@ -949,7 +1010,7 @@ async function refresh() {
   try {
     await Promise.all(['400 20px "UnifrakturMaguntia"', '400 20px "Libre Baskerville"', '700 20px "Libre Baskerville"',
       'italic 400 20px "Libre Baskerville"', '700 20px "Archivo"', '400 20px "Archivo"'].map(f => document.fonts.load(f)));
-    await document.fonts.load('700 20px "Mukta"', 'नेपाल').catch(() => {});
+    await Promise.all([500, 700].map(w => document.fonts.load(`${w} 20px "Mukta"`, 'नेपाल'))).catch(() => {});
     const { data, errs } = await fetchAll();
     DATA = data; redraw();
     status(errs.length ? `Ready. Couldn't load: ${errs.join(', ')}.` : 'Ready to print.', !!errs.length);
@@ -1023,6 +1084,8 @@ $('#cityForm').onsubmit = async e => {
 };
 $('#nepalLang').value = S.nepalLang;
 $('#nepalLang').onchange = e => { S.nepalLang = e.target.value; save(); refresh(); };
+$('#nepalDetail').value = S.nepalDetail ? 'story' : 'short';
+$('#nepalDetail').onchange = e => { S.nepalDetail = e.target.value === 'story'; save(); redraw(); };
 $('#refresh').onclick = refresh;
 $('#print').onclick = doPrint;
 $('#today').textContent = today().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
