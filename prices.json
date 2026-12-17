@@ -1,15 +1,15 @@
 {
- "date": "2026-12-16",
+ "date": "2026-12-17",
  "gold": {
   "tola": 249900,
-  "change": 600,
-  "date": "2026-12-16"
+  "change": 0,
+  "date": "2026-12-17"
  },
  "silver": {
-  "tola": 3125,
+  "tola": 3150,
   "change": 25,
-  "date": "2026-12-16"
+  "date": "2026-12-17"
  },
  "source": "FENEGOSIDA via Ashesh",
- "checked": "2026-12-16T11:44+00:00"
+ "checked": "2026-12-17T05:52+00:00"
 }
